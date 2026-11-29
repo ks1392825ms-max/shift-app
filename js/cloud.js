@@ -69,7 +69,8 @@
 
   async function start(onAuth) {
     const { authMod, auth } = await load();
-    authMod.onAuthStateChanged(auth, (user) => onAuth(user ? { email: user.email, uid: user.uid, emailVerified: user.emailVerified } : null));
+    // 11/29〜 メールは小文字にそろえて渡す（ルールは小文字にしたメールと比べる。大文字が入ったアカウントでも、希望休・打刻などが断られないように）
+    authMod.onAuthStateChanged(auth, (user) => onAuth(user ? { email: String(user.email || '').toLowerCase(), uid: user.uid, emailVerified: user.emailVerified } : null));
   }
 
   function isLoginLink() {
@@ -547,13 +548,24 @@
   }
 
   // スタッフ：希望休を1日出す（希望休の記録と、月の日数を1つ増やすのを、1回の書き込みで）
+  // 11/29〜 その月の希望休の日数を読む。まだ記録がない月（その月の1日目）は、ルールで読めない（permission-denied）ので、0日として扱う
+  // （ルールの読み取りは「本人の記録か」を記録の中身で確かめるため、まだない記録は読めない。書き込みのときは、ルールが日数の増減を確かめる）
+  async function readWishCount(fsMod, countRef) {
+    try {
+      const snap = await fsMod.getDoc(countRef);
+      return snap.exists() ? snap.data().count || 0 : 0;
+    } catch (err) {
+      if (err && err.code === 'permission-denied') return 0;
+      throw err;
+    }
+  }
+
   async function addWishRequest({ staffId, storeId, date, email }) {
     const { fsMod, db } = await load();
     const R = K.records;
     const month = date.slice(0, 7);
     const countRef = fsMod.doc(db, 'wishCounts', R.countId(staffId, month));
-    const snap = await fsMod.getDoc(countRef);
-    const count = snap.exists() ? snap.data().count || 0 : 0;
+    const count = await readWishCount(fsMod, countRef);
     const now = new Date().toISOString();
     const batch = fsMod.writeBatch(db);
     batch.set(fsMod.doc(db, 'wishRequests', R.wishId(staffId, date)), R.newWish({ staffId, storeId, date, email, now }));
@@ -567,8 +579,7 @@
     const R = K.records;
     const month = date.slice(0, 7);
     const countRef = fsMod.doc(db, 'wishCounts', R.countId(staffId, month));
-    const snap = await fsMod.getDoc(countRef);
-    const count = snap.exists() ? snap.data().count || 0 : 0;
+    const count = await readWishCount(fsMod, countRef);
     const now = new Date().toISOString();
     const batch = fsMod.writeBatch(db);
     batch.delete(fsMod.doc(db, 'wishRequests', R.wishId(staffId, date)));
@@ -582,8 +593,7 @@
     const R = K.records;
     const month = date.slice(0, 7);
     const countRef = fsMod.doc(db, 'wishCounts', R.countId(staffId, month));
-    const snap = await fsMod.getDoc(countRef);
-    const count = snap.exists() ? snap.data().count || 0 : 0;
+    const count = await readWishCount(fsMod, countRef);
     const now = new Date().toISOString();
     const id = R.wishId(staffId, date);
     const data = R.newSelfWish({ staffId, storeId, date, email, now });
@@ -848,8 +858,7 @@
     const { fsMod, db } = await load();
     const R = K.records;
     const countRef = fsMod.doc(db, 'wishCounts', R.countId(staffId, month));
-    const snap = await fsMod.getDoc(countRef);
-    const count = snap.exists() ? snap.data().count || 0 : 0;
+    const count = await readWishCount(fsMod, countRef);
     await fsMod.setDoc(countRef, R.countDoc({ staffId, storeId, month, count, lastDate: '', email, now: new Date().toISOString() }));
   }
 

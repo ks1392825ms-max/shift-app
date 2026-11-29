@@ -419,13 +419,16 @@
       let account = null;
       let manager = null;
       let kiosk = null;
+      // 11/29〜 ログインしたメールは小文字にそろえて使う。ルールは小文字にしたメールと比べるため、
+      // 大文字が入ったアカウント（例：Tanaka@…）だと、希望休・判断・打刻の「操作した人」が合わず、断られていた
+      const email = String(user.email || '').toLowerCase();
       try {
         // 勤怠用 iPad のアカウント（11/9〜）：その店舗の打刻の画面だけ
         kiosk = cloud.backend.checkKiosk ? await cloud.backend.checkKiosk(user.email) : null;
         if (kiosk) {
           if (K.notify) K.notify.stop(); // 勤怠用 iPad には通知を出さない
           state.screen = 'kiosk';
-          state.params = { email: user.email, kiosk };
+          state.params = { email, kiosk };
           render();
           return;
         }
@@ -437,16 +440,16 @@
       }
       if (manager) {
         // 幹部の画面（スタッフとしても登録されていれば、そこから自分の申請の画面へ移れる）
-        if (K.notify) K.notify.start(user.email, 'manager'); // 11/29〜 本人宛ての通知を受け取る
+        if (K.notify) K.notify.start(email, 'manager'); // 11/29〜 本人宛ての通知を受け取る
         state.screen = 'manager';
-        state.params = { email: user.email, manager, account };
+        state.params = { email, manager, account };
         render();
         offerQuickLock();
       } else if (account) {
         // スタッフ：申請画面（本人の情報と申請だけを読み書きする）
-        if (K.notify) K.notify.start(user.email, 'staff'); // 11/29〜 本人宛ての通知を受け取る
+        if (K.notify) K.notify.start(email, 'staff'); // 11/29〜 本人宛ての通知を受け取る
         state.screen = 'request';
-        state.params = { email: user.email, account };
+        state.params = { email, account };
         render();
         offerQuickLock();
       } else {
