@@ -51,6 +51,7 @@
   async function load() {
     try {
       view.ctx = await backend().loadManagerContext(view.manager);
+      if (K.notify) K.notify.setDirectory(view.ctx.staff, view.ctx.stores); // 11/29〜 判断の通知の宛先・お知らせを送る相手
       R().usePeriodSettings(view.ctx.settings); // オーナーが選んだ受付期間
       // 11/24〜 受け付ける月（翌月分／翌々月分）は、設定を読んでから決まる。最初に開く月を、受付中の月にそろえる
       view.month = R().requestWindow().month;
@@ -211,6 +212,7 @@
   ];
 
   function go(key) {
+    if (K.notify && (key === 'roster' || key === 'self')) K.notify.markGroupRead(key === 'roster' ? 'roster' : 'requests'); // 11/29〜 開いたタブの通知は既読に
     view.tab = key;
     view.message = null;
     if (key === 'roster' && !view.pub) loadPublished();
@@ -230,7 +232,14 @@
         TABS.filter(([key]) => key !== 'self' || view.account).map(([key, icon, label]) =>
           el(
             'button',
-            { type: 'button', class: `bottom-nav__btn${view.tab === key ? ' is-active' : ''}`, 'data-tab': key, 'aria-current': view.tab === key ? 'page' : null, onclick: () => go(key) },
+            {
+              type: 'button',
+              class: `bottom-nav__btn${view.tab === key ? ' is-active' : ''}`,
+              'data-tab': key,
+              'data-notify-group': key === 'roster' ? 'roster' : key === 'self' ? 'requests' : null, // 11/29〜 未読の通知の赤い点
+              'aria-current': view.tab === key ? 'page' : null,
+              onclick: () => go(key),
+            },
             el('span', { class: 'bottom-nav__icon', 'aria-hidden': 'true' }, icon),
             label,
             key === 'paid' && n ? el('span', { class: 'mgr-nav__badge', 'aria-label': `判断待ち${n}件` }, String(n)) : null
@@ -564,8 +573,15 @@
     try {
       const months = rosterMonths();
       const rosters = await backend().loadManagerPublishedRosters(view.ctx.stores.map((s) => s.id), months);
-      const first = months.find((m) => rosters.some((r) => r.month === m)) || months[0];
-      const firstStore = (rosters.find((r) => r.month === first) || {}).storeId || null;
+      let first = months.find((m) => rosters.some((r) => r.month === m)) || months[0];
+      let firstStore = (rosters.find((r) => r.month === first) || {}).storeId || null;
+      // 11/29〜 通知から開いたときは、その店舗・月を出す
+      const want = view.wantPub;
+      view.wantPub = null;
+      if (want && rosters.some((r) => r.month === want.month && (!want.storeId || r.storeId === want.storeId))) {
+        first = want.month;
+        firstStore = want.storeId || (rosters.find((r) => r.month === first) || {}).storeId || null;
+      }
       view.pub = { loading: false, rosters, month: first, storeId: firstStore, error: null };
     } catch (err) {
       view.pub = { loading: false, rosters: [], month: null, storeId: null, error: `確定シフトを読み込めませんでした（${err.message}）` };
@@ -931,6 +947,23 @@
     container.append(...parts.filter(Boolean));
   }
 
+  // 11/29〜 通知から開く：link＝{ to: 'roster'（確定シフト）| 'requests'（自分の申請の結果）, storeId, month }
+  function openFromNotice(link) {
+    if (!view || !view.ctx) return false;
+    view.message = null;
+    if (link.to === 'requests') {
+      // 自分の申請（スタッフとしても登録されている幹部）は、自分の申請の画面で見る
+      if (view.account) K.app.navigate('request', { email: view.email, manager: view.manager, account: view.account });
+      else go('paid');
+      return true;
+    }
+    view.tab = 'roster';
+    view.wantPub = { storeId: link.storeId || null, month: link.month || null };
+    loadPublished();
+    window.scrollTo(0, 0);
+    return true;
+  }
+
   K.screens = K.screens || {};
-  K.screens.manager = { render, reset: () => (view = null) };
+  K.screens.manager = { render, reset: () => (view = null), openFromNotice };
 })();

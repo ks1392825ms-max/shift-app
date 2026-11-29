@@ -5,7 +5,7 @@
 // シフトや設定のデータはここでは扱わない（端末だけのモードは localStorage、共有モードは Firebase が扱う）。
 // 同じ場所（このアプリ）のファイルだけを扱い、Firebase との通信には関わらない。
 
-const CACHE = 'shift-app-v54';
+const CACHE = 'shift-app-v55';
 
 // 最初に保存しておくファイル（アプリのファイルを増やしたら、ここにも追加する）
 const APP_FILES = [
@@ -34,6 +34,7 @@ const APP_FILES = [
   'js/requests.js',
   'js/autoshift.js',
   'js/published.js',
+  'js/notify.js',
   'js/export.js',
   'js/xlsx.js',
   'js/pdf.js',
@@ -67,6 +68,7 @@ const APP_FILES = [
   'js/screens/kiosk.js',
   'js/screens/phone-punch.js',
   'js/screens/manager.js',
+  'js/screens/notifications.js',
   'js/app.js',
 ];
 

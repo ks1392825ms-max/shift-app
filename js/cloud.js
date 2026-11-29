@@ -29,6 +29,7 @@
 //   addPhonePunch / watchMyPunches / savePunchCheck / loadStoreGeo / loadStoreGeos / saveStoreGeo   スマホの打刻（GPS・11/14〜）
 //   loadKiosks / saveKiosk / saveKioskDirectory                                             勤怠用 iPad の登録（管理者）
 //   stampLogin / loadLoginStamps                                                             最後にアプリを開いた日時（本人が書く・管理者が読む。11/18〜）
+//   watchNotifications / markNotificationsRead / addNotifications / addAnnouncement / cleanupNotifications / loadPublishedRoster   通知（11/29〜）
 //   subscribe(onData, onError)  共有データを受け取り続ける（変わるたびに onData）。戻り値で止められる
 //   write(changes)              記録をまとめて保存する：[{ collection, id, data }]
 //   isEmpty()                   共有の保存場所が空か（店舗が1つもないか）
@@ -978,6 +979,97 @@
     return snap.empty;
   }
 
+  // ---- 通知（11/29〜 段階1：アプリ内の通知センター） ----
+  // 本人宛ての通知を受け取り続ける（ルールで、宛先が本人のものしか読めない）。戻り値で止められる
+  function watchNotifications(email, onData, onError) {
+    let stop = null;
+    let cancelled = false;
+    load()
+      .then(({ fsMod, db }) => {
+        if (cancelled) return;
+        stop = fsMod.onSnapshot(
+          fsMod.query(fsMod.collection(db, 'notifications'), fsMod.where('to', '==', String(email).toLowerCase())),
+          (snap) => {
+            onData(
+              snap.docs.map((d) => {
+                const x = d.data({ serverTimestamps: 'estimate' });
+                const ms = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : null);
+                return {
+                  id: d.id,
+                  to: x.to,
+                  storeId: x.storeId || '',
+                  kind: x.kind,
+                  title: x.title || '',
+                  body: x.body || '',
+                  link: x.link || {},
+                  createdBy: x.createdBy || '',
+                  createdAtMs: ms(x.createdAt),
+                  readAt: ms(x.readAt),
+                };
+              })
+            );
+          },
+          (err) => onError && onError(err)
+        );
+      })
+      .catch((err) => onError && onError(err));
+    return () => {
+      cancelled = true;
+      if (stop) stop();
+    };
+  }
+
+  // 既読にする（本人の分だけ。ルールで「既読の時刻」以外は変えられない）
+  async function markNotificationsRead(ids) {
+    const { fsMod, db } = await load();
+    for (let i = 0; i < ids.length; i += BATCH_LIMIT) {
+      const batch = fsMod.writeBatch(db);
+      for (const id of ids.slice(i, i + BATCH_LIMIT)) batch.update(fsMod.doc(db, 'notifications', id), { readAt: fsMod.serverTimestamp() });
+      await batch.commit();
+    }
+  }
+
+  // 通知を作る：1件ずつ別々に書く（同じ id がすでにあるとルールが断るので、その分だけ増えない。ほかの分には影響しない）
+  // 戻り値：{ sent（作れた）, denied（断られた＝すでにある・権限がない）, failed（そのほかの失敗） }
+  async function addNotifications(items, { keepDays = 180 } = {}) {
+    const { fsMod, db } = await load();
+    const expireAt = fsMod.Timestamp.fromMillis(Date.now() + keepDays * 24 * 60 * 60 * 1000);
+    const results = await Promise.allSettled(
+      items.map((n) => fsMod.setDoc(fsMod.doc(db, 'notifications', n.id), { ...n.data, createdAt: fsMod.serverTimestamp(), readAt: null, expireAt }))
+    );
+    const r = { sent: 0, denied: 0, failed: 0 };
+    for (const x of results) {
+      if (x.status === 'fulfilled') r.sent += 1;
+      else if (x.reason && x.reason.code === 'permission-denied') r.denied += 1;
+      else r.failed += 1;
+    }
+    return r;
+  }
+
+  // お知らせ：送った記録（announcements）と、1人1件の通知
+  async function addAnnouncement(ann, notices, opts) {
+    const { fsMod, db } = await load();
+    await fsMod.setDoc(fsMod.doc(db, 'announcements', ann.id), { ...ann.data, createdAt: fsMod.serverTimestamp(), createdBy: notices.length ? notices[0].data.createdBy : '' });
+    return addNotifications(notices, opts);
+  }
+
+  // オーナー：保存期限を過ぎた通知を消す（1回に200件まで）
+  async function cleanupNotifications() {
+    const { fsMod, db } = await load();
+    const snap = await fsMod.getDocs(
+      fsMod.query(fsMod.collection(db, 'notifications'), fsMod.where('expireAt', '<', fsMod.Timestamp.now()), fsMod.limit(200))
+    );
+    await Promise.all(snap.docs.map((d) => fsMod.deleteDoc(d.ref)));
+    return snap.size;
+  }
+
+  // オーナー：今の確定シフトの写し（なければ null）。作り直したときに、前と比べて変わった人だけに知らせるため
+  async function loadPublishedRoster(id) {
+    const { fsMod, db } = await load();
+    const snap = await fsMod.getDoc(fsMod.doc(db, 'publishedRosters', id));
+    return snap.exists() ? snap.data() : null;
+  }
+
   async function signOut() {
     const { authMod, auth } = await load();
     await authMod.signOut(auth);
@@ -1058,5 +1150,11 @@
     loadKiosks,
     saveKiosk,
     saveKioskDirectory,
+    watchNotifications,
+    markNotificationsRead,
+    addNotifications,
+    addAnnouncement,
+    cleanupNotifications,
+    loadPublishedRoster,
   };
 })();

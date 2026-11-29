@@ -78,6 +78,30 @@
     if (rerender) K.app.rerender();
   }
 
+  // 11/29〜 送信できたときの合図：画面のまん中に緑の丸とチェックを描いて「送信しました」（約1.4秒で消える）
+  // 画面の書き直し（rerender）に消されないよう body に置く。押す操作のじゃまをしない（pointer-events: none）
+  // 読み上げは今までどおり、下のお知らせの文（show）にまかせる。動きを減らす設定の人は CSS で動きを止める
+  function celebrate(text, sub) {
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const old = document.querySelector('.sent-layer');
+    if (old) old.remove();
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 72 72');
+    svg.setAttribute('class', 'sent-layer__mark');
+    const circle = document.createElementNS(SVG_NS, 'circle');
+    circle.setAttribute('class', 'sent-layer__circle');
+    circle.setAttribute('cx', '36');
+    circle.setAttribute('cy', '36');
+    circle.setAttribute('r', '30');
+    const check = document.createElementNS(SVG_NS, 'path');
+    check.setAttribute('class', 'sent-layer__check');
+    check.setAttribute('d', 'M22 37 l9 9 l19 -20');
+    svg.append(circle, check);
+    const layer = el('div', { class: 'sent-layer', 'aria-hidden': 'true' }, el('div', { class: 'sent-layer__box' }, svg, el('p', { class: 'sent-layer__text' }, text || '送信しました'), sub ? el('p', { class: 'sent-layer__sub' }, sub) : null));
+    document.body.appendChild(layer);
+    setTimeout(() => layer.remove(), 1500);
+  }
+
   async function reloadRequests(text) {
     view.data = await backend().loadMyRequests(view.staffId, R().requestWindow().month);
     view.thisData = await loadThisMonth(view.staffId);
@@ -294,6 +318,7 @@
         email: view.email,
       });
       view.busy = false;
+      celebrate('送信しました', view.draft.length ? `希望休 ${view.draft.length}日` : '希望なし');
       await reloadRequests(view.draft.length ? '希望休を送信しました。休みが確定しました。' : '希望休をなしにして送信しました。');
     } catch (err) {
       view.busy = false;
@@ -309,6 +334,7 @@
     try {
       const r = await R().saveSelfWishes({ staffId: member.id, storeId: member.storeId, month: R().requestWindow().month, draft: view.draft, saved: savedWishes(), limit: wishLimit(), store, email: view.email });
       view.busy = false;
+      celebrate('登録しました', `休み ${r.added}日`);
       await reloadRequests(`休みを${r.added}日登録しました（確定）。オーナーのシフト表に表示されます。`);
     } catch (err) {
       view.busy = false;
@@ -336,6 +362,7 @@
       const d = view.bizDate;
       view.busy = false;
       view.bizDate = null;
+      celebrate('登録しました', `社用で不在 ${shortDate(d)}`);
       await reloadRequests(`${shortDate(d)}を社用で不在として登録しました（確定）。`);
     } catch (err) {
       view.busy = false;
@@ -372,8 +399,10 @@
         email: view.email,
         existing: view.data ? view.data.paid : [],
       });
+      const pd = view.paidDate;
       view.busy = false;
       view.paidDate = null;
+      celebrate('送信しました', `有給希望 ${shortDate(pd)}`);
       await reloadRequests('有給希望を申請しました。管理者が承認すると確定します。');
     } catch (err) {
       view.busy = false;
@@ -446,6 +475,7 @@
           existing: allData().flatMap((d) => d.changes || []),
         });
         view.changeFor = null;
+        celebrate('送信しました', '変更申請');
         await reloadRequests('変更申請を出しました。店長・幹部が承認すると、オーナーがシフト表に反映します。');
       } catch (err) {
         show(false, err.message);
@@ -575,7 +605,10 @@
       const myPaid = new Set(mine.flatMap((d) => d.paid.filter((r) => r.status === 'approved').map((r) => r.date)));
       if (!view.pub || view.pub.staffId !== staffId) return; // 途中で店舗を変えた
       const published = months.filter((m) => rosters.some((r) => r.month === m));
-      view.pub = { staffId, loading: false, rosters, myPaid, month: published[0] || months[0], error: null };
+      // 11/29〜 通知から開いたときは、その月を出す
+      const wanted = view.wantMonth && months.includes(view.wantMonth) ? view.wantMonth : null;
+      view.wantMonth = null;
+      view.pub = { staffId, loading: false, rosters, myPaid, month: wanted || published[0] || months[0], error: null };
     } catch (err) {
       if (view.pub) view.pub = { ...view.pub, loading: false, error: `確定シフトを読み込めませんでした（${err.message}）` };
     }
@@ -761,7 +794,9 @@
             role: 'tab',
             class: `segment__btn${view.tab === key ? ' is-selected' : ''}`,
             'aria-selected': String(view.tab === key),
+            'data-notify-group': key === 'roster' ? 'roster' : 'requests', // 11/29〜 未読の通知があるときに赤い点
             onclick: () => {
+              if (K.notify) K.notify.markGroupRead(key === 'roster' ? 'roster' : 'requests'); // 開いたタブの通知は既読に
               view.tab = key;
               view.message = null;
               if (key === 'roster' && (!view.pub || view.pub.staffId !== view.staffId)) loadPublished();
@@ -1109,8 +1144,36 @@
     }
     parts.push(accountSection(params));
     container.append(...parts.filter(Boolean));
+    // 11/29〜 通知（申請の結果）から開いたときは、「申請の状況」まで動かす
+    if (view.scrollToStatus && view.data && view.tab === 'requests') {
+      view.scrollToStatus = false;
+      setTimeout(() => {
+        const card = document.querySelector('.req-status-card');
+        if (card && card.scrollIntoView) card.scrollIntoView({ block: 'start' });
+      }, 0);
+    }
+  }
+
+  // 11/29〜 通知から開く：link＝{ to: 'roster'（確定シフト）| 'requests'（申請の状況）, storeId, month }
+  function openFromNotice(link) {
+    if (!view || !view.ctx) return false;
+    const member = link.storeId ? view.ctx.staff.find((m) => m.storeId === link.storeId) : null;
+    (async () => {
+      if (member && member.id !== view.staffId) await selectStaff(member, false);
+      view.message = null;
+      if (link.to === 'roster') {
+        view.tab = 'roster';
+        view.wantMonth = link.month || null;
+        loadPublished();
+      } else {
+        view.tab = 'requests';
+        view.scrollToStatus = true;
+        K.app.rerender();
+      }
+    })().catch((err) => K.app.toast(`開けませんでした（${err.message}）`));
+    return true;
   }
 
   K.screens = K.screens || {};
-  K.screens.request = { render, reset: () => (view = null) };
+  K.screens.request = { render, reset: () => (view = null), openFromNotice };
 })();

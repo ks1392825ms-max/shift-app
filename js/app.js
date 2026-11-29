@@ -160,6 +160,8 @@
     K.screens[state.screen].render(container, state.params);
     lastViewKey = viewKey();
     restoreView(kept);
+    // 11/29〜 画面の上の🔔と、タブの未読の点（通知を使えないときは出さない）
+    if (K.notifyUi) K.notifyUi.sync();
   }
 
   // 「この端末だけ」モードの案内（公開URLで開いたときだけ）：見本や端末だけのデータを、共有のデータと間違えないように
@@ -369,6 +371,7 @@
     cloud.ready = false;
     cloud.user = user;
     if (!user) {
+      if (K.notify) K.notify.stop(); // 通知の受け取りも止める（11/29〜）
       cloud.unlockedUid = null;
       setNeedPassword(null);
       // ログアウトしたら、この端末の簡単ログインも解除する（「この端末では使わない」の設定は残す）
@@ -420,6 +423,7 @@
         // 勤怠用 iPad のアカウント（11/9〜）：その店舗の打刻の画面だけ
         kiosk = cloud.backend.checkKiosk ? await cloud.backend.checkKiosk(user.email) : null;
         if (kiosk) {
+          if (K.notify) K.notify.stop(); // 勤怠用 iPad には通知を出さない
           state.screen = 'kiosk';
           state.params = { email: user.email, kiosk };
           render();
@@ -433,12 +437,14 @@
       }
       if (manager) {
         // 幹部の画面（スタッフとしても登録されていれば、そこから自分の申請の画面へ移れる）
+        if (K.notify) K.notify.start(user.email, 'manager'); // 11/29〜 本人宛ての通知を受け取る
         state.screen = 'manager';
         state.params = { email: user.email, manager, account };
         render();
         offerQuickLock();
       } else if (account) {
         // スタッフ：申請画面（本人の情報と申請だけを読み書きする）
+        if (K.notify) K.notify.start(user.email, 'staff'); // 11/29〜 本人宛ての通知を受け取る
         state.screen = 'request';
         state.params = { email: user.email, account };
         render();
@@ -464,6 +470,7 @@
     if (!cloud.ready) {
       cloud.ready = true;
       K.storage.attachCloud(cloud.backend, cloudData);
+      if (K.notify && cloud.user) K.notify.start(cloud.user.email, 'admin'); // 11/29〜 本人宛ての通知・お知らせを送る
       // 管理者：全店舗の希望休・有給申請も受け取り続ける（申請タブ・シフト表の「希」の印）
       if (cloud.backend.subscribeRequests) {
         cloud.unsubscribeRequests = cloud.backend.subscribeRequests(

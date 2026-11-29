@@ -443,6 +443,8 @@
     if (old && (old.kind === 'off' || old.kind === 'paid')) K.storage.clearShift(staffId, date);
     if (change.type === 'move') K.storage.setShift(staffId, change.newDate, { kind: cellKind, storeId });
     await requireBackend().reflectChangeRequest({ change, target, newTarget, email });
+    // 11/29〜 申請した本人に通知（待たずに進める。失敗しても反映は成功したまま）
+    if (K.notify) K.notify.afterReflect(change, U.nowIso());
     return true;
   }
 
@@ -509,7 +511,10 @@
       if (!w.open || record.month !== w.month) throw new Error(`幹部が判断できるのは、受付期間（${periodLabel()}）の${aheadLabel()}だけです。`);
     }
     K.records.cleanReason(status, reason); // 理由の確認（画面にすぐ知らせるため。ルールでも確かめる）
-    return requireBackend().decideRequest(kind, record, { status, reason, email, role });
+    const patch = await requireBackend().decideRequest(kind, record, { status, reason, email, role });
+    // 11/29〜 申請した本人に通知（判断とは別に書く。通知が失敗しても判断は成功したまま。待たずに進める）
+    if (K.notify) K.notify.afterDecision(kind, record, { status, reason: patch && patch.reason !== undefined ? patch.reason : reason }, patch);
+    return patch;
   }
 
   // 有給の日付を変える（オーナーだけ・申請中のものだけ。元の日付も残し、履歴を残す）

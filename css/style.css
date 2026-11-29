@@ -9100,3 +9100,365 @@ body.is-gate .bottom-nav.mgr-nav {
 .bk-none-btn.is-on { border-style: solid; color: var(--text); background: var(--surface); }
 @media (max-width: 640px) { .bk-none-btn, .bk-none-note { grid-column: 1 / -1; } }
 .bk-day.is-biz { background: #efe5ff; } .bk-day.is-biz small { color: #6b3fc2; }
+
+/* ==== 通知センター（11/29〜 段階1。共有モードでログインしているときだけ） ==== */
+/* 未読の赤：幹部のタブの判断待ちの数字と同じ色。明るい表示・暗い表示とも同じ赤（白い文字） */
+:root {
+  --notify-red: #e5484d;
+}
+
+/* 画面の上の🔔（右端。管理者は店舗の切り替えの左） */
+.notify-bell {
+  position: relative;
+  flex: none;
+  align-self: center;
+  width: 36px;
+  height: 36px;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.notify-bell[hidden] {
+  display: none;
+}
+.notify-bell + .header-store {
+  margin-left: 0;
+}
+.notify-bell__icon {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.notify-bell__badge {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--notify-red);
+  color: #fff;
+  box-shadow: 0 0 0 2px var(--bg);
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.notify-bell__badge[hidden] {
+  display: none;
+}
+
+/* タブの未読の点 */
+.req-tabs .segment__btn,
+.mgr-nav .bottom-nav__btn {
+  position: relative;
+}
+.notify-dot {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--notify-red);
+  box-shadow: 0 0 0 2px var(--surface);
+  pointer-events: none;
+}
+.mgr-nav .notify-dot {
+  top: 8px;
+  right: auto;
+  left: calc(50% + 10px);
+}
+/* 判断待ちの数字が出ているタブには、点を重ねない */
+.mgr-nav__badge ~ .notify-dot {
+  display: none;
+}
+
+/* シート */
+.notify-sheet {
+  max-height: 86dvh;
+}
+.notify-head__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.notify-allread {
+  font-size: 0.85rem;
+}
+.notify-summary {
+  margin: 4px 0 12px;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+.notify-compose-btn {
+  margin-bottom: 12px;
+}
+.notify-back {
+  margin: 8px 0 4px;
+  font-size: 0.9rem;
+}
+.notify-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+.notify-list li {
+  border-bottom: 1px solid var(--border);
+}
+.notify-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 28px 12px 4px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.notify-item.is-unread {
+  background: color-mix(in srgb, var(--notify-red) 6%, transparent);
+}
+.notify-item__top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.notify-item__when {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.notify-item__dot {
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--notify-red);
+}
+.notify-item__title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.notify-item.is-unread .notify-item__title {
+  font-weight: 800;
+}
+.notify-item__body {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.notify-item__go {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  color: var(--text-muted);
+  font-size: 1.2rem;
+  transform: translateY(-50%);
+}
+
+/* 通知の種類の印 */
+.notify-kind {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.notify-kind--roster {
+  border-color: var(--text);
+}
+.notify-kind--important,
+.notify-kind--ng {
+  border-color: var(--notify-red);
+  background: var(--notify-red);
+  color: #fff;
+}
+.notify-empty {
+  padding: 24px 0;
+  text-align: center;
+}
+.notify-keep {
+  margin-top: 12px;
+}
+
+/* 詳しい内容 */
+.notify-detail {
+  margin: 8px 0 16px;
+}
+.notify-detail__title {
+  margin: 10px 0 8px;
+  font-size: 1.1rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.notify-detail__body {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* お知らせを送る */
+.notify-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 10px;
+}
+.notify-checks--staff {
+  max-height: 200px;
+  overflow-y: auto;
+}
+.notify-store-select {
+  margin-top: 10px;
+}
+.notify-textarea {
+  min-height: 120px;
+  resize: vertical;
+}
+.notify-counter {
+  margin-left: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.notify-important {
+  margin-top: 12px;
+}
+.notify-recipients {
+  margin: 12px 0;
+  font-weight: 700;
+}
+
+/* せまい画面：🔔を少し小さく */
+@media (max-width: 360px) {
+  .notify-bell {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+/* ---- 送信できたときの合図（11/29〜）：緑の丸とチェックを描いて「送信しました」。約1.4秒で消える ---- */
+:root {
+  --sent-green: #1f9d55;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sent-green: #3ecf7a;
+  }
+}
+.sent-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  opacity: 0;
+  animation: sentFade 1.4s ease forwards;
+}
+.sent-layer__box {
+  min-width: 168px;
+  padding: 26px 34px 20px;
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  transform: scale(0.8);
+  animation: sentPop 1.4s cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards;
+}
+.sent-layer__mark {
+  display: block;
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 10px;
+}
+.sent-layer__circle {
+  fill: none;
+  stroke: var(--sent-green);
+  stroke-width: 4;
+  stroke-dasharray: 189;
+  stroke-dashoffset: 189;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  animation: sentDraw 0.45s 0.1s ease-out forwards;
+}
+.sent-layer__check {
+  fill: none;
+  stroke: var(--sent-green);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: sentDraw 0.3s 0.5s ease-out forwards;
+}
+.sent-layer__text {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.sent-layer__sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+@keyframes sentFade {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes sentPop {
+  0% { transform: scale(0.8); }
+  18% { transform: scale(1); }
+  80% { transform: scale(1); }
+  100% { transform: scale(0.96); }
+}
+@keyframes sentDraw {
+  to { stroke-dashoffset: 0; }
+}
+/* 動きを減らす設定の人：描く・はねる動きはなし（ふわっと出て消えるだけ） */
+@media (prefers-reduced-motion: reduce) {
+  .sent-layer__box {
+    animation: none;
+    transform: none;
+  }
+  .sent-layer__circle,
+  .sent-layer__check {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}

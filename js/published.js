@@ -58,7 +58,19 @@
   // 共有モードのときだけ、写しを保存・削除する（この端末だけのモードでは何もしない）
   async function publish(storeId, month) {
     if (!K.storage.isCloud()) return false;
-    await K.app.cloudBackend().publishRoster(build(storeId, month));
+    const backend = K.app.cloudBackend();
+    const snapshot = build(storeId, month);
+    // 11/29〜 通知のために、前の写しを読んでおく（読めなかったときは、通知だけ出さない。確定はそのまま進める）
+    let before;
+    if (K.notify && typeof backend.loadPublishedRoster === 'function') {
+      before = await backend.loadPublishedRoster(snapshot.id).catch((err) => {
+        console.warn('前の確定シフトを読めなかったので、通知は出しません', err && (err.code || err.message));
+        return undefined;
+      });
+    }
+    await backend.publishRoster(snapshot);
+    // 確定（前の写しなし）→ 店舗の全員に「確定しました」／作り直し → 勤務が変わった人だけに「変更されました」。待たずに進める
+    if (K.notify && before !== undefined) K.notify.afterPublish(before, snapshot);
     return true;
   }
 
