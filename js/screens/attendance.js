@@ -16,7 +16,7 @@
   function stateFor(key, ctx) {
     if (!states[key] || states[key].email !== ctx.email) {
       const { month } = A().nowJst();
-      states[key] = { email: ctx.email, sub: 'today', storeId: null, month, data: null, plan: null, loading: false, error: '', staffId: null, editing: null, msg: null, settings: null, pass: '', sumView: 'all', personId: null };
+      states[key] = { email: ctx.email, sub: ctx.calendar ? 'cal' : 'today', calDate: null, calFilter: null, backTo: null, storeId: null, month, data: null, plan: null, loading: false, error: '', staffId: null, editing: null, msg: null, settings: null, pass: '', sumView: 'all', personId: null };
     }
     const st = states[key];
     if (!st.storeId || !ctx.stores.some((s) => s.id === st.storeId)) st.storeId = ctx.stores.length ? ctx.stores[0].id : null;
@@ -159,25 +159,28 @@
 
   // ---- スマホの例外の打刻（お店の外・位置が取れない）の確認（11/14〜） ----
   // 管理者はいつでも、幹部は担当店舗を締めの前まで。どちらか1人が認めれば確定（ユーザー A）
+  function nameIn(st, ctx, id) {
+    const m = ctx.staffOf(st.storeId).find((x) => x.id === id);
+    return m ? m.name : '（いない人）';
+  }
+  // 認める・認めない（確認待ちの一覧と、カレンダーの日で共通）
+  async function decideUI(st, ctx, p, status, btn) {
+    btn.disabled = true;
+    try {
+      const c = await A().decidePunch(p, status, { email: ctx.email, role: ctx.role === 'owner' ? 'owner' : 'manager' });
+      st.data.checks = (st.data.checks || []).filter((x) => x.punchId !== c.punchId).concat([c]);
+      st.msg = { ok: true, text: `${nameIn(st, ctx, p.staffId)}さんの${A().TYPES[p.type]}（${md(p.date)} ${A().timeOf(p.at)}）を${status === 'ok' ? '認めました' : '認めませんでした（計算に入れません）'}。` };
+    } catch (err) {
+      st.msg = { ok: false, text: `保存できませんでした（${err.message}）` };
+    }
+    K.app.rerender();
+  }
   function pendingCard(st, ctx) {
     const list = A().pendingExceptions(st.data.punches, st.data.checks);
     if (!list.length) return null;
     const can = canEdit(st, ctx);
-    const nameOf = (id) => {
-      const m = ctx.staffOf(st.storeId).find((x) => x.id === id);
-      return m ? m.name : '（いない人）';
-    };
-    const decide = async (p, status, btn) => {
-      btn.disabled = true;
-      try {
-        const c = await A().decidePunch(p, status, { email: ctx.email, role: ctx.role === 'owner' ? 'owner' : 'manager' });
-        st.data.checks = (st.data.checks || []).filter((x) => x.punchId !== c.punchId).concat([c]);
-        st.msg = { ok: true, text: `${nameOf(p.staffId)}さんの${A().TYPES[p.type]}（${md(p.date)} ${A().timeOf(p.at)}）を${status === 'ok' ? '認めました' : '認めませんでした（計算に入れません）'}。` };
-      } catch (err) {
-        st.msg = { ok: false, text: `保存できませんでした（${err.message}）` };
-      }
-      K.app.rerender();
-    };
+    const nameOf = (id) => nameIn(st, ctx, id);
+    const decide = (p, status, btn) => decideUI(st, ctx, p, status, btn);
     return el(
       'section',
       { class: 'att-pending' },
@@ -265,6 +268,99 @@
     );
   }
 
+  // ---- カレンダー（12/1〜 v61 幹部の画面）：月のカレンダーに、打刻漏れ・確認待ち・修正済み・済（人数） ----
+  //   今日までの日だけ。日を押すと、その日の人（確認待ちは 認める／認めない、打刻漏れは 直す）
+  //   打刻漏れ：退勤の打刻がない日と、予定（出勤・社用）があるのに出勤の打刻がない日（今日より前）
+  const CAL_ORDER = { miss: 0, pend: 1, ok: 2, work: 3 };
+  function calItems(st, ctx) {
+    const today = A().nowJst().date;
+    const pend = A().pendingExceptions(st.data.punches, st.data.checks);
+    const byDate = new Map();
+    for (const r of table(st, ctx)) {
+      for (const d of r.days) {
+        if (d.date > today) continue;
+        const mine = pend.filter((p) => p.staffId === r.staff.id && p.date === d.date);
+        const working = d.plan && (d.plan.kind === 'work' || d.plan.kind === 'business');
+        const times = `出勤 ${A().shortTime(d.in) || '—'} ／ 退勤 ${A().shortTime(d.out) || '—'}`;
+        let x = null;
+        if (mine.length) x = { kind: 'pend', text: times };
+        else if (d.missingOut) x = { kind: 'miss', text: `出勤 ${A().shortTime(d.in)}・退勤の打刻がありません` };
+        else if (!d.in && working && d.date < today) x = { kind: 'miss', text: `出勤の打刻がありません（予定 ${A().planLabel(d.plan)}）` };
+        else if (d.edited) x = { kind: 'ok', text: `${times}（修正済み）` };
+        else if (d.in) x = { kind: 'work', text: times };
+        if (!x) continue;
+        byDate.set(d.date, (byDate.get(d.date) || []).concat({ ...x, staff: r.staff, punches: mine }));
+      }
+    }
+    return { byDate, pend };
+  }
+  function calView(st, ctx) {
+    const C = K.mgrCalendar;
+    const { date: today, month: curMonth } = A().nowJst();
+    const { byDate, pend } = calItems(st, ctx);
+    const all = [...byDate.values()].flat();
+    const n = (k) => all.filter((x) => x.kind === k).length;
+    const closed = A().isClosed(st.month);
+    const endDate = `${st.month}-${String(K.calc.monthDates(st.month).length).padStart(2, '0')}`;
+    const due = !closed && st.month <= curMonth ? { label: '勤怠の修正・確認の期限', date: C.untilLabel(endDate).replace(/まで$/, '20時まで'), left: Math.max(0, Math.round((Date.parse(endDate) - Date.parse(today)) / 86400000)) } : null;
+    const viewOnly = ctx.canEditStore && !ctx.canEditStore(st.storeId);
+    const top = C.topCard({
+      stores: ctx.stores,
+      storeId: st.storeId,
+      onStore: (id) => { st.storeId = id; st.calDate = null; st.editing = null; K.app.rerender(); },
+      due,
+      counters: [
+        { key: 'miss', label: '打刻漏れ', value: `${n('miss')}件` },
+        { key: 'pend', label: '確認待ち', value: `${pend.length}件` },
+        { key: 'ok', label: '修正済み', value: `${n('ok')}件` },
+      ],
+      filter: st.calFilter,
+      onFilter: (key) => { st.calFilter = key; K.app.rerender(); },
+      extra: viewOnly ? el('p', { class: 'mgr-top__note' }, '担当していない店舗なので、見るだけです。') : closed ? el('p', { class: 'mgr-top__note' }, `${Number(st.month.slice(5))}月は締めました。直せるのは管理者だけです。`) : null,
+    });
+    const cal = C.calendar({
+      month: st.month,
+      closed: () => '',
+      chipsOf: (date) => {
+        const list = byDate.get(date) || [];
+        const out = [];
+        for (const [k, t] of [['miss', '漏れ'], ['pend', '確認'], ['ok', '修正']]) {
+          const c = list.filter((x) => x.kind === k).length;
+          if (c) out.push({ key: k, text: `${t} ${c}` });
+        }
+        if (!out.length && list.length) out.push({ key: 'work', text: `済 ${list.length}` });
+        return out;
+      },
+      selected: st.calDate,
+      onSelect: (date) => { st.calDate = date; K.app.rerender(); },
+      filter: st.calFilter,
+      legend: [['miss', '漏れ＝打刻漏れ'], ['pend', '確認＝お店の外などの打刻・確認待ち'], ['ok', '修正済み'], ['work', '済＝問題なし（人数）']],
+    });
+    return el('div', { class: 'att-cal' }, top, cal, calDay(st, ctx, byDate, today));
+  }
+  function calDay(st, ctx, byDate, today) {
+    const date = st.calDate;
+    const C = K.mgrCalendar;
+    if (!date) return el('section', { class: 'mgr-day' }, el('p', { class: 'hint hint--left' }, '日にちを押すと、その日の打刻と、直すもの・確かめるものが出ます。'));
+    const head = el('h3', { class: 'mgr-day__title' }, C.dayTitle(date));
+    if (date > today) return el('section', { class: 'mgr-day' }, head, el('p', { class: 'mgr-empty' }, 'まだ先の日です。'));
+    const can = canEdit(st, ctx);
+    const list = (byDate.get(date) || []).slice().sort((a, b) => CAL_ORDER[a.kind] - CAL_ORDER[b.kind]);
+    const chip = (key, t) => el('span', { class: `mgr-chip2 mgr-chip2--${key}` }, t);
+    const rows = list.map((x) => {
+      let acts;
+      let sub = x.text;
+      if (x.kind === 'pend') {
+        sub = [x.text, ...x.punches.map((p) => `${A().TYPES[p.type]} ${A().timeOf(p.at)}：${A().REASONS[p.reason] || '理由なし'}${p.note ? `「${p.note}」` : ''}${p.geo && p.geo.dist != null ? `（お店から約 ${p.geo.dist}m）` : ''}`)].join('\n');
+        acts = can ? x.punches.map((p) => el('span', { class: 'mgr-day__acts' }, el('button', { type: 'button', class: 'btn btn--ghost btn--small', onclick: (ev) => decideUI(st, ctx, p, 'ng', ev.currentTarget) }, '認めない'), el('button', { type: 'button', class: 'btn btn--primary btn--small', onclick: (ev) => decideUI(st, ctx, p, 'ok', ev.currentTarget) }, '認める'))) : chip('pend', '確認待ち');
+      } else if (x.kind === 'miss') {
+        acts = can ? el('button', { type: 'button', class: 'btn btn--primary btn--small', onclick: () => startEdit(st, x.staff.id, date, 'cal') }, '直す') : chip('miss', '打刻漏れ');
+      } else acts = x.kind === 'ok' ? chip('ok', '修正済み') : chip('work', '済');
+      return el('li', { class: `mgr-day__row att-cal__row is-${x.kind}` }, el('span', { class: 'mgr-day__name' }, x.staff.name, el('span', { class: 'mgr-day__sub' }, sub)), acts);
+    });
+    return el('section', { class: 'mgr-day' }, head, rows.length ? el('ul', { class: 'mgr-day__list' }, rows) : el('p', { class: 'mgr-empty' }, 'この日の打刻はありません。'));
+  }
+
   // ---- 月の表 ----
   function monthView(st, ctx) {
     const rows = table(st, ctx);
@@ -330,7 +426,9 @@
     return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
-  function startEdit(st, staffId, date) {
+  // from：'cal' ならカレンダーから（保存・やめるのあと、カレンダーに戻る）
+  function startEdit(st, staffId, date, from) {
+    st.backTo = from || null;
     st.sub = 'month';
     st.staffId = staffId;
     st.editing = { staffId, date, msg: '', vals: {} };
@@ -393,6 +491,7 @@
                 st.data.edits = st.data.edits.filter((x) => !(x.staffId === rec.staffId && x.date === rec.date)).concat(rec);
                 st.data.logs = st.data.logs.concat({ targetId: rec.id, staffId: rec.staffId, storeId: rec.storeId, date: rec.date, month: rec.month, from: d.in || d.out ? { in: d.in, out: d.out } : null, to: { in: rec.in, out: rec.out, outs: rec.outs }, reason: rec.reason, by: rec.by, role: rec.role, at: rec.at });
                 st.editing = null;
+                if (st.backTo) { st.sub = st.backTo; st.backTo = null; }
                 st.msg = { ok: true, text: `${md(e.date)}の${staff ? staff.name : ''}の時刻を直しました。` };
               } catch (err) {
                 e.msg = err.message;
@@ -402,7 +501,7 @@
           },
           '保存'
         ),
-        el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => { st.editing = null; K.app.rerender(); } }, 'やめる')
+        el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => { st.editing = null; if (st.backTo) { st.sub = st.backTo; st.backTo = null; } K.app.rerender(); } }, 'やめる')
       )
     );
   }
@@ -604,23 +703,23 @@
     const monthNav = el(
       'div',
       { class: 'month-nav att-monthnav' },
-      el('button', { type: 'button', class: 'month-nav__btn', 'aria-label': '前の月', onclick: () => { st.month = shift(st.month, -1); st.editing = null; K.app.rerender(); } }, '◀'),
+      el('button', { type: 'button', class: 'month-nav__btn', 'aria-label': '前の月', onclick: () => { st.month = shift(st.month, -1); st.editing = null; st.calDate = null; K.app.rerender(); } }, '◀'),
       el('span', { class: 'month-nav__label' }, K.requests.monthLabel(st.month)),
-      el('button', { type: 'button', class: 'month-nav__btn', 'aria-label': '次の月', onclick: () => { st.month = shift(st.month, 1); st.editing = null; K.app.rerender(); } }, '▶')
+      el('button', { type: 'button', class: 'month-nav__btn', 'aria-label': '次の月', onclick: () => { st.month = shift(st.month, 1); st.editing = null; st.calDate = null; K.app.rerender(); } }, '▶')
     );
     const subs = el(
       'div',
       { class: 'segment segment--compact att-subs', role: 'tablist', 'aria-label': '勤怠の表示' },
-      [['today', '今日'], ['month', '月の表'], ['summary', '集計表']].map(([k, t]) => el('button', { type: 'button', role: 'tab', class: `segment__btn${st.sub === k ? ' is-selected' : ''}`, 'aria-selected': String(st.sub === k), onclick: () => { st.sub = k; st.msg = null; if (k === 'today') st.month = A().nowJst().month; K.app.rerender(); } }, t))
+      [...(ctx.calendar ? [['cal', 'カレンダー']] : []), ['today', '今日'], ['month', '月の表'], ['summary', '集計表']].map(([k, t]) => el('button', { type: 'button', role: 'tab', class: `segment__btn${st.sub === k ? ' is-selected' : ''}`, 'aria-selected': String(st.sub === k), onclick: () => { st.sub = k; st.msg = null; st.backTo = null; if (k === 'today') st.month = A().nowJst().month; K.app.rerender(); } }, t))
     );
     const storeChips =
-      ctx.stores.length > 1 && ctx.showStoreChips !== false
+      ctx.stores.length > 1 && ctx.showStoreChips !== false && st.sub !== 'cal'
         ? el('div', { class: 'att-stores' }, ctx.stores.map((s) => el('button', { type: 'button', class: `req-choice${s.id === st.storeId ? ' is-selected' : ''}`, onclick: () => { st.storeId = s.id; st.editing = null; K.app.rerender(); } }, s.name, ctx.canEditStore && !ctx.canEditStore(s.id) ? el('small', { class: 'att-viewonly' }, '見るだけ') : null)))
         : null;
     let body;
     if (st.error) body = el('p', { class: 'form-error' }, st.error);
     else if (!st.data || st.dataKey !== `${st.storeId}|${st.month}`) body = el('p', { class: 'att-empty' }, '読み込んでいます…');
-    else body = st.sub === 'today' ? todayView(st, ctx) : st.sub === 'month' ? monthView(st, ctx) : summaryView(st, ctx);
+    else body = st.sub === 'cal' ? calView(st, ctx) : st.sub === 'today' ? todayView(st, ctx) : st.sub === 'month' ? monthView(st, ctx) : summaryView(st, ctx);
     return el(
       'div',
       { class: 'att' },

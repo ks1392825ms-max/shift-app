@@ -9796,6 +9796,13 @@ body.is-gate .bottom-nav.mgr-nav {
 .mgr-chip2--work { background: var(--mc-work-bg); color: var(--mc-work-t); }
 .mgr-chip2--off { background: var(--mc-off-bg); color: var(--mc-off-t); }
 .mgr-chip2--biz { background: var(--mc-biz-bg); color: var(--mc-biz-t); }
+/* 12/1〜 v61 勤怠のカレンダー：打刻漏れ（赤）。確認待ち＝黄（pend）・修正済み＝青（ok）・済＝灰（work） */
+.mgr-chip2--miss { background: var(--mc-urgent-bg); color: var(--mc-urgent-t); }
+.mgr-top__num--miss { background: var(--mc-urgent-bg); color: var(--mc-urgent-t); }
+.att-cal .mgr-day__sub { white-space: pre-line; }
+.att-cal__row { flex-wrap: wrap; }
+.mgr-day__acts { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.att-cal__row .mgr-day__acts .btn, .att-cal__row > .btn { min-height: 36px; }
 .mgr-cal__legend {
   display: flex;
   flex-wrap: wrap;

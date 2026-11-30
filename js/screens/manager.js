@@ -1071,6 +1071,7 @@
     return K.attendanceView.panel({
       key: 'manager',
       role: 'manager',
+      calendar: true, // 12/1〜 v61 最初は月のカレンダー
       email: String(view.email || '').toLowerCase(),
       stores: [...view.ctx.stores, ...others],
       // 担当店舗は、スタッフの記録（最新）から。ほかの店舗は名簿から
