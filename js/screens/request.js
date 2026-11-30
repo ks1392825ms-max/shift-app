@@ -1035,6 +1035,12 @@
 
   // いちばん上の「あいさつ」：名前・店舗・受付の状況（幹部が自分の申請を出すときは、幹部の画面へ戻るボタンも）
   // 「今月の申請の状況」：希望休・有給の日数と状態を1行で（11/8〜）
+  function unsentChip(w) {
+    const left = R().daysLeft(w);
+    const when = left === 0 ? '本日まで' : left === 1 ? '明日まで' : `あと${left}日`;
+    return el('span', { class: `req-sum__chip req-sum__chip--unsent${left <= 1 ? ' is-urgent' : ''}` }, `未送信・${when}`);
+  }
+
   function heroSummary(w) {
     const wishes = savedWishes().filter((x) => x.status === 'approved' || x.status === 'pending');
     const paid = (view.data.paid || []).filter((x) => x.status !== 'rejected');
@@ -1044,7 +1050,9 @@
       'p',
       { class: 'req-sum' },
       el('span', { class: 'req-sum__label' }, `${R().monthLabel(w.month)}分`),
-      wishes.length ? chip('off', `休み ${wishes.length}日 確定`) : view.data && view.data.count ? chip('none', '希望なし（送信済み）') : chip('none', '休み 0日'),
+      // 11/30〜 受付中にまだ送っていないときは「未送信」（目立つ色）
+      //   締め切りまでの日数も一緒に（「未送信・あと2日」。前日・最終日は目立つ色。行を増やさないため、この印の中に入れる）
+      wishes.length ? chip('off', `休み ${wishes.length}日 確定`) : view.data && view.data.count ? chip('none', '希望なし（送信済み）') : w.open && !savedWishes().length ? unsentChip(w) : chip('none', '休み 0日'),
       paid.length ? chip(paidPend ? 'pending' : 'paid', `有給 ${paid.length}日${paidPend ? ' 申請中' : ' 承認'}`) : null
     );
   }

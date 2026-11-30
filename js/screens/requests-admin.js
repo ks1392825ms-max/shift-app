@@ -330,6 +330,45 @@
     );
   }
 
+  // 11/30〜 締め切りの自動のお知らせ（準自動）：設定した日に、オーナーか幹部がアプリを開いたとき、未提出の人に送る
+  function remindCard() {
+    const rm = R().remindOf(R().adminSettings());
+    const onBox = el('input', { type: 'checkbox', id: 'req-remind-on', checked: rm.on });
+    const labels = { 3: '3日前', 2: '2日前', 1: '前日', 0: '当日（最終日）' };
+    const dayBoxes = R().REMIND_CHOICES.map((d) => el('input', { type: 'checkbox', 'data-day': String(d), checked: rm.days.includes(d) }));
+    const w = R().requestWindow();
+    const left = R().daysLeft(w);
+    return el(
+      'section',
+      { class: 'card req-remind-card' },
+      el('h3', { class: 'card__title' }, '締め切りのお知らせ（自動）'),
+      el('label', { class: 'check-line' }, onBox, '締め切りが近づいたら、希望休をまだ送っていない人に、自動でお知らせする'),
+      el('p', { class: 'field__label' }, 'お知らせする日'),
+      el('div', { class: 'req-remind-days' }, dayBoxes.map((box) => el('label', { class: 'check-line' }, box, labels[box.dataset.day]))),
+      el(
+        'div',
+        { class: 'actions' },
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn--primary btn--small',
+            onclick: () => {
+              const days = dayBoxes.filter((b) => b.checked).map((b) => Number(b.dataset.day));
+              run(() => R().setRemind({ on: onBox.checked, days }, email()), onBox.checked ? `締め切りの${days.map((d) => labels[d]).join('・')}に、未提出の人へ自動でお知らせします。` : '締め切りの自動のお知らせを止めました。');
+            },
+          },
+          '保存'
+        )
+      ),
+      el(
+        'p',
+        { class: 'hint hint--left' },
+        `選んだ日に、オーナーか幹部がアプリを開いたとき、受付中の月の希望休（「希望なし」を含む）をまだ送っていない人の🔔に届きます（オーナーが開いたら全店舗、幹部が開いたら担当店舗の人）。同じ日に何人が開いても、1人に届くのは1回だけです。その日に誰もアプリを開かないと、その日の分は送られません。ログイン用のメールがない人には届きません。${left !== null ? `今は締め切りまで${R().leftLabel(left)}です。` : ''}`
+      )
+    );
+  }
+
   function limitView(store) {
     const settings = R().settingsOf(R().adminSettings());
     const defaultInput = el('input', { id: 'req-default-limit', type: 'number', min: '0', max: '31', class: 'field__input field__input--short', value: String(settings.defaultLimit) });
@@ -338,6 +377,7 @@
       'div',
       null,
       periodCard(settings),
+      remindCard(),
       el(
         'section',
         { class: 'card' },

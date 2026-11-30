@@ -1,6 +1,7 @@
 // 希望休・有給希望（共有モードだけで使う）
 // データは Firestore に置く（この端末には保存しない）。記録の形は js/records.js：
-//   settings/requests              { defaultLimit（希望休の初期の上限）, openDay（受付の開始日 1〜28・初期値25）, closeDay（受付の終了日 開始日〜28、31＝月末・初期値31） }  オーナーだけが変える
+//   settings/requests              { defaultLimit（希望休の初期の上限）, openDay（受付の開始日 1〜28・初期値25）, closeDay（受付の終了日 開始日〜28、31＝月末・初期値31）,
+//                                    remindOn・remindDays（11/30〜 締め切りの自動のお知らせ：オン／オフと、何日前に送るか [3, 1] など） }  オーナーだけが変える
 //   requestQuotas/{スタッフID_月}   { staffId, storeId, month, limit, note }  スタッフ別・月別の上限（夏休みなど）
 //   wishRequests/{スタッフID_日付}  希望休（1日ごと）：status＝pending（申請中）/ approved（承認）/ rejected（却下・理由つき）
 //   wishCounts/{スタッフID_月}      希望休の日数（月の上限を Firestore のルールで確かめるため）
@@ -120,6 +121,35 @@
     if (w.open) return '';
     const next = `${monthLabel(w.opensFor)}分は${mdLabel(w.opensOn)}から受け付けます。`;
     return w.after ? `${monthLabel(w.month)}分の受付は${mdLabel(w.closesOn)}で終わりました。${next}` : next;
+  }
+
+  // 11/30〜 締め切りまでの日数（受付中だけ。最終日は0。受付期間の外は null）
+  function daysLeft(w = requestWindow()) {
+    if (!w.open) return null;
+    const ms = (d) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
+    return Math.max(0, Math.round((ms(w.closesOn) - ms(w.today)) / 86400000));
+  }
+
+  // 「あと3日」「あと1日（明日まで）」「本日まで」
+  function leftLabel(left) {
+    if (left === 0) return '本日まで';
+    if (left === 1) return 'あと1日（明日まで）';
+    return `あと${left}日`;
+  }
+
+  // 11/30〜 締め切りの自動のお知らせ（オーナーだけが変える）。初めはオフ・3日前と前日
+  const REMIND_CHOICES = [3, 2, 1, 0]; // 3日前・2日前・前日・当日
+  const REMIND_DEFAULT_DAYS = [3, 1];
+  function remindOf(settings) {
+    const s = settings || {};
+    const days = Array.isArray(s.remindDays) ? [...new Set(s.remindDays.filter((d) => REMIND_CHOICES.includes(d)))].sort((a, b) => b - a) : REMIND_DEFAULT_DAYS.slice();
+    return { on: s.remindOn === true, days };
+  }
+
+  // 設定を保存し直すときに、自動のお知らせの設定を消さない（settings/requests は丸ごと書き換えるため）
+  function remindFields(settings) {
+    const r = remindOf(settings);
+    return { remindOn: r.on, remindDays: r.days };
   }
 
   function settingsOf(settings) {
@@ -331,6 +361,7 @@
     admin.quotas = d.quotas || [];
     admin.logs = d.logs || [];
     admin.businessDays = d.businessDays || [];
+    admin.loaded = Boolean(d.wishCounts); // 11/30〜 申請のデータを受け取ったか（未提出の人を数えられるか）
     usePeriodSettings(admin.settings); // 受付期間も、オーナーが選んだ設定で判断する
   }
 
@@ -365,6 +396,10 @@
 
   function adminSettings() {
     return admin.settings;
+  }
+
+  function adminLoaded() {
+    return Boolean(admin.loaded);
   }
 
   function adminQuota(staffId, month) {
@@ -466,7 +501,7 @@
     const n = Number(value);
     if (!Number.isInteger(n) || n < 0 || n > MAX_LIMIT) throw new Error(`希望休の上限は0〜${MAX_LIMIT}日で入れてください。`);
     const p = periodOf(admin.settings);
-    await requireBackend().adminSet('settings', 'requests', { defaultLimit: n, openDay: p.openDay, closeDay: p.closeDay, monthsAhead: p.monthsAhead, updatedAt: U.nowIso(), updatedBy: email || '' });
+    await requireBackend().adminSet('settings', 'requests', { defaultLimit: n, openDay: p.openDay, closeDay: p.closeDay, monthsAhead: p.monthsAhead, ...remindFields(admin.settings), updatedAt: U.nowIso(), updatedBy: email || '' });
   }
 
   // 受付期間（オーナーだけ）：開始日 1〜28、終了日は開始日〜28 か 31（月末）。希望休の初期の上限は今のまま
@@ -479,7 +514,15 @@
     if (!Number.isInteger(closeDay) || !((closeDay >= 1 && closeDay <= 28) || closeDay === MONTH_END)) throw new Error('受付の終了日は1〜28日か「月末」から選んでください。');
     if (closeDay < openDay) throw new Error('受付の終了日は、開始日と同じ日か、あとの日にしてください。');
     const limit = settingsOf(admin.settings).defaultLimit;
-    await requireBackend().adminSet('settings', 'requests', { defaultLimit: limit, openDay, closeDay, monthsAhead, updatedAt: U.nowIso(), updatedBy: email || '' });
+    await requireBackend().adminSet('settings', 'requests', { defaultLimit: limit, openDay, closeDay, monthsAhead, ...remindFields(admin.settings), updatedAt: U.nowIso(), updatedBy: email || '' });
+  }
+
+  // 11/30〜 締め切りの自動のお知らせ（オーナーだけ）：on＝オン／オフ、days＝何日前に送るか（3・2・1・0）
+  async function setRemind({ on, days }, email) {
+    const list = [...new Set((days || []).map(Number).filter((d) => REMIND_CHOICES.includes(d)))].sort((a, b) => b - a);
+    if (on && !list.length) throw new Error('お知らせを送る日を、1つ以上選んでください。');
+    const cur = settingsOf(admin.settings);
+    await requireBackend().adminSet('settings', 'requests', { defaultLimit: cur.defaultLimit, openDay: cur.openDay, closeDay: cur.closeDay, monthsAhead: cur.monthsAhead, remindOn: Boolean(on), remindDays: list.length ? list : REMIND_DEFAULT_DAYS.slice(), updatedAt: U.nowIso(), updatedBy: email || '' });
   }
 
   // スタッフ別・月別の上限（value が空なら、初期値に戻す）
@@ -563,6 +606,12 @@
     periodLabel,
     aheadLabel,
     usePeriodSettings,
+    daysLeft,
+    leftLabel,
+    remindOf,
+    setRemind,
+    adminLoaded,
+    REMIND_CHOICES,
     untilText,
     closedText,
     setRequestPeriod,

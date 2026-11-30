@@ -68,7 +68,7 @@
 
   function stop() {
     if (state.stop) state.stop();
-    Object.assign(state, { email: '', role: '', list: [], loaded: false, stop: null, error: null, directory: null, directoryStores: null });
+    Object.assign(state, { email: '', role: '', list: [], loaded: false, stop: null, error: null, directory: null, directoryStores: null, wishInfo: null, reminding: false });
     changed();
   }
 
@@ -423,7 +423,7 @@
   // 送る相手の候補：オーナーは全店舗のスタッフと幹部、幹部は担当店舗のスタッフだけ
   function audience() {
     if (state.role === 'admin') {
-      const staff = K.storage.getStaff().filter((m) => m.email);
+      const staff = K.storage.getStaff().filter((m) => m.email && m.active !== false && !m.deleted); // 11/30〜 退職した人は除く
       const managers = K.storage.getManagers ? K.storage.getManagers() : [];
       return { stores: K.storage.getStores(), staff, managers, all: true };
     }
@@ -437,7 +437,98 @@
     return enabled() && (state.role === 'admin' || (state.role === 'manager' && Boolean(state.directory))) && canUse('addAnnouncement');
   }
 
-  // target：'all'（オーナーだけ）/ 'stores'（storeIds）/ 'staff'（staffIds）
+  // ---- 11/30〜 希望休の未提出の人・締め切りの自動のお知らせ ----
+
+  // 幹部の画面：その月に希望休（「希望なし」を含む）を送ったスタッフを覚える（担当店舗の分だけ読める）
+  function setWishStatus(month, wishCounts, wishRequests) {
+    const ids = new Set([...(wishCounts || []), ...(wishRequests || [])].map((x) => x.staffId));
+    state.wishInfo = { month, ids };
+  }
+
+  // その月の希望休を送ったか（分からないときは null：オーナーは申請のデータを受け取る前、幹部は読み込む前）
+  function submittedFn(month) {
+    if (state.role === 'admin') return K.requests.adminLoaded() ? (id) => K.requests.adminHasWish(id, month) : null;
+    if (state.role === 'manager' && state.wishInfo && state.wishInfo.month === month) return (id) => state.wishInfo.ids.has(id);
+    return null;
+  }
+
+  // 未提出の人：その月の希望休も「希望なし」も送っていない・在籍・ログイン用のメールがある（幹部は担当店舗の人だけ）
+  function unsubmittedStaff(month) {
+    const has = submittedFn(month);
+    if (!has) return null;
+    return audience().staff.filter((m) => m.email && m.active !== false && !m.deleted && !has(m.id));
+  }
+
+  // 締め切りのお知らせの文面
+  function remindText(month, left, auto) {
+    const R = K.requests;
+    const w = R.requestWindow();
+    const md = `${Number(w.closesOn.slice(5, 7))}/${Number(w.closesOn.slice(8, 10))}（${U.WEEKDAYS[K.calc.weekdayOf(w.closesOn)]}）`;
+    const head = left === 0 ? `${R.monthLabel(month)}分の希望休の締め切りは本日です` : `${R.monthLabel(month)}分の希望休の締め切りまで、${R.leftLabel(left)}です`;
+    return {
+      title: `${auto ? '【自動】' : ''}${head}`,
+      body: `${R.monthLabel(month)}分の希望休の受付は${md}までです。まだ送っていない方は、申請の画面から送ってください。休みの希望がない方は「希望なしで送信」を押してください。`,
+    };
+  }
+
+  const remindKey = (month, left) => `shift-remind-${state.email}-${month}-${left}`;
+
+  // 締め切りの自動のお知らせ（準自動）：オーナーか幹部がアプリを開いたとき、設定した日（3日前・前日など）なら、未提出の人に送る
+  // 同じ日に何人が何回開いても、1人に届くのは1回だけ（お知らせの番号を「月・何日前・相手」で決める。2回目はルールが断る）
+  async function autoRemind(settings) {
+    if (!enabled() || state.reminding || !['admin', 'manager'].includes(state.role) || !canUse('addNotifications')) return null;
+    const R = K.requests;
+    const w = R.requestWindow();
+    const left = R.daysLeft(w);
+    const rm = R.remindOf(settings);
+    if (left === null || !rm.on || !rm.days.includes(left)) return null;
+    try {
+      if (localStorage.getItem(remindKey(w.month, left))) return null;
+    } catch (err) {
+      // 覚えられない端末でも、二重にはならない（ルールが断る）
+    }
+    const list = unsubmittedStaff(w.month);
+    if (!list) return null; // まだ読み込んでいない
+    state.reminding = true;
+    try {
+      const { title, body } = remindText(w.month, left, true);
+      const notices = list.map((m) =>
+        make(noticeId('rm', `${w.month}|${left}`, m.email), { to: m.email, storeId: m.storeId, kind: 'important', title, body, link: { to: 'requests', storeId: m.storeId, month: w.month } })
+      );
+      const r = notices.length ? await send(notices) : { sent: 0, denied: 0, failed: 0 };
+      if (!r.failed) {
+        try {
+          localStorage.setItem(remindKey(w.month, left), String(Date.now()));
+        } catch (err) {
+          // 覚えられなくてもよい
+        }
+      }
+      if (r.sent && K.app && K.app.toast) K.app.toast(`未提出の${r.sent}人に、${R.monthLabel(w.month)}分の希望休の締め切りのお知らせを自動で送りました。`);
+      return r;
+    } finally {
+      state.reminding = false;
+    }
+  }
+
+  // お知らせのテンプレート（選ぶと題名と本文が入る。送る前に直せる）
+  function templates() {
+    const R = K.requests;
+    const w = R.requestWindow();
+    const left = R.daysLeft(w);
+    const list = [];
+    if (left !== null) list.push({ id: 'deadline', label: '希望休の締め切り', target: 'unsubmitted', important: true, ...remindText(w.month, left, false) });
+    const m = R.monthLabel(w.month);
+    list.push(
+      { id: 'paid', label: '有給の申請のお願い', title: `${m}分の有給希望の申請について`, body: `${m}分の有給希望は、受付期間（${R.untilText(w)}）の間に、申請の画面から申請してください。` },
+      { id: 'roster', label: 'シフト確定の予定', title: `${m}のシフトの確定について`, body: `${m}のシフトは、○月○日に確定する予定です。確定したら、申請の画面の「確定シフト」で確認できます。` },
+      { id: 'meeting', label: '会議・研修', title: '会議のお知らせ', body: '○月○日（○）○時から、○○で会議を行います。参加をお願いします。' },
+      { id: 'hours', label: '営業日の変更', title: '営業日の変更のお知らせ', body: '○月○日〜○月○日の営業は、次のとおりです。\n・' },
+      { id: 'submit', label: '提出物のお願い', title: '提出物のお願い', body: '○○の提出を、○月○日までにお願いします。' }
+    );
+    return list;
+  }
+
+  // target：'all'（オーナーだけ）/ 'stores'（storeIds）/ 'staff'（staffIds）/ 'unsubmitted'（11/30〜 受付中の月の希望休をまだ送っていない人）
   function recipientsOf({ target, storeIds = [], staffIds = [] }) {
     const a = audience();
     const byEmail = new Map();
@@ -458,6 +549,8 @@
       }
     } else if (target === 'staff') {
       for (const m of a.staff.filter((s) => staffIds.includes(s.id))) add(m.email, m.storeId);
+    } else if (target === 'unsubmitted') {
+      for (const m of unsubmittedStaff(K.requests.requestWindow().month) || []) add(m.email, m.storeId);
     }
     return [...byEmail].map(([to, storeId]) => ({ to, storeId }));
   }
@@ -475,7 +568,8 @@
     if (!to.length) throw new Error('送る相手がいません（ログイン用のメールを登録したスタッフを選んでください）。');
     const usedStores = target === 'stores' ? storeIds : [...new Set(to.map((r) => r.storeId).filter(Boolean))];
     const annId = `a_${Date.now().toString(36)}_${hash(state.email)}`;
-    const ann = { id: annId, data: { title: t, body: b, important: Boolean(important), target, storeIds: usedStores.slice(0, 20), count: to.length } };
+    // 「未提出の人」は、記録の上では「スタッフを選んで送った」と同じ（ルールの決まりは変えない）
+    const ann = { id: annId, data: { title: t, body: b, important: Boolean(important), target: target === 'unsubmitted' ? 'staff' : target, storeIds: usedStores.slice(0, 20), count: to.length } };
     const notices = to.map((r) =>
       make(noticeId('an', annId, r.to), { to: r.to, storeId: r.storeId, kind: important ? 'important' : 'announcement', title: t, body: b, link: {} })
     );
@@ -556,6 +650,11 @@
     noticeId,
     send,
     setDirectory,
+    setWishStatus,
+    unsubmittedStaff,
+    autoRemind,
+    remindText,
+    templates,
     emailOfStaff,
     decisionNotice,
     afterDecision,

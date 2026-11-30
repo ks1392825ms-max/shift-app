@@ -326,7 +326,32 @@
       Object.assign(draft, patch, { message: null });
       paint();
     };
-    const targets = [a.all ? ['all', '全員'] : null, ['stores', '店舗'], ['staff', 'スタッフ']].filter(Boolean);
+    // 11/30〜 受付中なら「未提出の人」（受付中の月の希望休も「希望なし」も、まだ送っていない人）
+    const w = K.requests.requestWindow();
+    const unsent = w.open ? N().unsubmittedStaff(w.month) : null;
+    const targets = [a.all ? ['all', '全員'] : null, ['stores', '店舗'], ['staff', 'スタッフ'], unsent ? ['unsubmitted', '未提出の人'] : null].filter(Boolean);
+    if (draft.target === 'unsubmitted' && !unsent) draft.target = 'staff';
+    const tpls = N().templates();
+    const tplSelect = el(
+      'select',
+      {
+        class: 'field__input notify-template',
+        'aria-label': 'テンプレートから選ぶ',
+        onchange: (ev) => {
+          const t = tpls.find((x) => x.id === ev.currentTarget.value);
+          if (!t) return;
+          if (draft.title.trim() || draft.body.trim()) {
+            if (!window.confirm('入力中のタイトルと内容を、テンプレートに置き換えますか？')) {
+              ev.currentTarget.value = '';
+              return;
+            }
+          }
+          set({ title: t.title.slice(0, N().MAX_ANN_TITLE), body: t.body, important: Boolean(t.important), ...(t.target && (t.target !== 'unsubmitted' || unsent) ? { target: t.target } : {}) });
+        },
+      },
+      el('option', { value: '' }, 'テンプレートから選ぶ（任意）'),
+      tpls.map((t) => el('option', { value: t.id }, t.label))
+    );
     const parts = [
       head('お知らせを送る'),
       el(
@@ -341,6 +366,7 @@
         },
         '‹ 一覧'
       ),
+      tplSelect,
       el('p', { class: 'sheet__label' }, '送る相手'),
       el(
         'div',
@@ -351,6 +377,17 @@
       ),
     ];
     if (draft.target === 'all') parts.push(el('p', { class: 'sheet__note' }, 'ログイン用のメールを登録した、全店舗のスタッフと幹部に送ります。'));
+    if (draft.target === 'unsubmitted') {
+      parts.push(
+        el(
+          'p',
+          { class: 'sheet__note notify-unsent' },
+          unsent.length
+            ? `${K.requests.monthLabel(w.month)}分の希望休を、まだ送っていない人（${a.all ? '全店舗' : '担当店舗'}・ログイン用のメールを登録した人）：${unsent.map((m) => m.name).join('、')}`
+            : `${K.requests.monthLabel(w.month)}分の希望休は、全員が送信済みです。`
+        )
+      );
+    }
     if (draft.target === 'stores') {
       parts.push(
         el(

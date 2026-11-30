@@ -9483,3 +9483,77 @@ body.is-gate .bottom-nav.mgr-nav {
 .notify-icon-badge__btn {
   margin-top: 10px;
 }
+
+/* ---- 締め切りまでの日数（11/30〜）：スタッフの画面はいちばん上のあいさつの中・幹部の画面は黒いカードの中 ---- */
+.req-sum__chip--unsent {
+  background: #fff1c2;
+  color: #8a5a00;
+  white-space: nowrap;
+}
+.req-sum__chip--unsent.is-urgent {
+  background: #e5484d;
+  color: #fff;
+}
+.req-deadline {
+  margin: 4px 0 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.req-deadline b {
+  white-space: nowrap;
+}
+.req-deadline__sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.req-deadline.is-done {
+  border-left-color: var(--sent-green);
+  font-weight: 600;
+}
+/* 幹部の画面：1行目に日数と人数、2行目に名前 */
+.mgr-deadline {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mgr-deadline .req-deadline__main b {
+  font-size: 15px;
+}
+
+/* ---- お知らせを送る：テンプレート・未提出の人（11/30〜） ---- */
+.notify-template {
+  margin: 8px 0 4px;
+}
+.notify-unsent {
+  line-height: 1.6;
+}
+
+/* ---- 締め切りの自動のお知らせの設定（11/30〜） ---- */
+.req-remind-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+/* 幹部の画面の上の黒いカード（.mgr-todo）の中：ライト・ダークどちらでも黒い背景なので、白い文字にする */
+.mgr-todo .req-deadline {
+  position: relative;
+  z-index: 1;
+  margin: 10px 0 0;
+  border-color: rgba(255, 255, 255, 0.16);
+  border-left-color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+.mgr-todo .req-deadline__sub {
+  color: #d3d3d6;
+}
+.mgr-todo .req-deadline.is-done {
+  border-left-color: #3ecf7a;
+}

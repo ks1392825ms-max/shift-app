@@ -12,6 +12,7 @@
   const U = K.utils;
   const el = U.el;
   const R = () => K.requests;
+  const N = () => K.notify;
 
   const ROLE_LABELS = { owner: 'オーナー', manager: '幹部' };
   const STATUS_SHORT = { pending: '申請中', approved: '承認', rejected: '却下', cancelled: '取り消し済み', '': '（新規）' };
@@ -57,6 +58,7 @@
       view.month = R().requestWindow().month;
       view.storeId = view.ctx.stores.length ? view.ctx.stores[0].id : null;
       await loadRequests();
+      if (K.notify) K.notify.autoRemind(view.ctx.settings); // 11/30〜 締め切りの自動のお知らせ（設定した日だけ・1日1回）
     } catch (err) {
       view.message = { ok: false, text: `読み込めませんでした（${err.message}）` };
     }
@@ -66,6 +68,8 @@
 
   async function loadRequests() {
     view.data = await backend().loadManagerRequests(view.ctx.stores.map((s) => s.id), view.month);
+    // 11/30〜 担当店舗の未提出の人（お知らせの「未提出の人」・締め切りの自動のお知らせに使う）
+    if (K.notify) K.notify.setWishStatus(view.month, view.data.wishCounts, view.data.wishRequests);
   }
 
   async function reload(text) {
@@ -798,6 +802,19 @@
   }
 
   // いちばん上の「あいさつ」：幹部の画面・担当店舗・受付の状況・申請中の件数（スタッフも兼ねる人は「自分の申請へ」）
+  // 11/30〜 受付中の月を見ているとき：締め切りまでの日数と、担当店舗の未提出の人（希望休も「希望なし」も送っていない在籍の人）
+  function deadlineLine(w) {
+    if (!w.open || !view.data || view.month !== w.month) return null;
+    const sent = new Set([...(view.data.wishCounts || []), ...(view.data.wishRequests || [])].map((x) => x.staffId));
+    const unsent = view.ctx.staff.filter((m) => m.active !== false && !m.deleted && !sent.has(m.id));
+    return el(
+      'p',
+      { class: `req-deadline mgr-deadline${unsent.length ? '' : ' is-done'}` },
+      el('span', { class: 'req-deadline__main' }, `締め切りまで ${R().leftLabel(R().daysLeft(w))}・`, unsent.length ? el('b', null, `希望休の未提出 ${unsent.length}人`) : '全員が希望休を提出済みです'),
+      unsent.length ? el('span', { class: 'req-deadline__sub' }, `${unsent.map((m) => m.name).join('、')}${N() && N().canAnnounce() ? '（🔔の「＋ お知らせを送る」から、未提出の人だけに送れます）' : ''}`) : null
+    );
+  }
+
   function hero() {
     const w = R().requestWindow();
     const stores = view.ctx ? view.ctx.stores : [];
@@ -813,6 +830,7 @@
       el('p', { class: 'mgr-todo__who' }, `幹部${stores.length ? `｜担当：${stores.map((x) => x.name).join('・')}` : ''}`),
       main,
       w.open && view.data ? el('p', { class: 'mgr-todo__small' }, `受付中：${R().monthLabel(w.month)}分・${R().untilText(w)}`) : null,
+      deadlineLine(w),
       attendanceNotice()
     );
   }

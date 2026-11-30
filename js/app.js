@@ -479,6 +479,7 @@
         cloud.unsubscribeRequests = cloud.backend.subscribeRequests(
           (d) => {
             K.requests.setAdminData(d);
+            if (K.notify) K.notify.autoRemind(d.settings); // 11/30〜 締め切りの自動のお知らせ（設定した日だけ・1日1回）
             renderWhenIdle();
           },
           (err) => console.error(err)
