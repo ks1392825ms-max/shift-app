@@ -660,6 +660,13 @@
       st.storeId = cur.id;
       st.editing = null;
     }
+    // 12/1〜 オーナー自身もスタッフとして登録されている（ログイン用のメールが同じ）ときは、上に自分の「打刻」のカード（スマホの打刻・GPS）
+    //   選んでいる店舗の自分の記録で打つ（2店舗に登録があれば、上の店舗の切り替えで選ぶ）。ルールはスタッフ本人の打刻と同じ決まり
+    const me = cur && ctx.email ? K.storage.getStaff({ storeId: cur.id }).find((m) => String(m.email || '').toLowerCase() === ctx.email && m.active !== false && !m.deleted) : null;
+    if (me && K.phonePunch) {
+      const c = K.phonePunch.card(me);
+      if (c) container.append(c);
+    }
     container.append(el('section', { class: 'card att-card' }, panel(ctx)));
   }
 

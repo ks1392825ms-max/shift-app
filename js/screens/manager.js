@@ -4,7 +4,8 @@
 // ・担当店舗の判断の履歴を見る
 // ・担当店舗の確定・公開済みのシフト（公開用の写し）を見る（作成中のシフト・担当外の店舗は読めない）
 // 読み書きの決まりは Firestore のルールでも強制している（画面のボタンは、その決まりに合わせて出し分けるだけ）
-// 11/16〜 形を管理者の画面とそろえた：切り替えは下のタブ（確定シフト／カレンダー／勤怠／有給／自分の休み／設定）、開いたときは確定シフト。
+// 11/16〜 形を管理者の画面とそろえた：切り替えは下のタブ、開いたときは確定シフト。
+// 12/1〜 v59：確定シフト・有給を「月のカレンダー」に（js/screens/mgr-calendar.js）。下のタブは 確定シフト／有給／勤怠／自分の休み／設定（「カレンダー」のタブの中身は確定シフトへ）
 //   確定シフトは、月全体を1画面に収めて表示し、2本指で広げて大きくできる。できること・中身は前と同じ
 (function () {
   'use strict';
@@ -13,6 +14,7 @@
   const el = U.el;
   const R = () => K.requests;
   const N = () => K.notify;
+  const C = () => K.mgrCalendar;
 
   const ROLE_LABELS = { owner: 'オーナー', manager: '幹部' };
   const STATUS_SHORT = { pending: '申請中', approved: '承認', rejected: '却下', cancelled: '取り消し済み', '': '（新規）' };
@@ -36,6 +38,8 @@
       pub: null, // { loading, rosters, month, storeId, error }
       att: null, // 11/12〜 集計表用の名簿 { loading, list, error }
       fitState: { mode: 'all', zoom: null, fitZoom: 1 }, // 11/16〜 確定シフトの表の大きさ：all（月全体を1画面）/ width（横幅に合わせる）・広げた倍率
+      cal: { date: null, filter: null }, // 12/1〜 カレンダーで選んだ日・上の数字で選んだ種類
+      rosterMode: 'cal', // 12/1〜 確定シフトの見せ方：cal（月のカレンダー）/ table（今までの表）
     };
     load();
   }
@@ -162,36 +166,13 @@
   }
 
   // ---- 部品 ----
-  function storeChips() {
-    return el(
-      'div',
-      { class: 'req-choices' },
-      view.ctx.stores.map((s) =>
-        el(
-          'button',
-          {
-            type: 'button',
-            class: `req-choice${s.id === view.storeId ? ' is-selected' : ''}`,
-            style: { '--store-color': s.color },
-            'aria-pressed': String(s.id === view.storeId),
-            onclick: () => {
-              view.storeId = s.id;
-              view.message = null;
-              K.app.rerender();
-            },
-          },
-          s.name
-        )
-      )
-    );
-  }
-
   function monthNav() {
     const move = async (delta) => {
       const [y, m] = view.month.split('-').map(Number);
       const d = new Date(y, m - 1 + delta, 1);
       view.month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       view.message = null;
+      view.cal = { date: null, filter: null };
       await reload('');
       view.message = null;
       K.app.rerender();
@@ -206,11 +187,11 @@
   }
 
   // 下のタブ（11/16〜 管理者の画面と同じ形・同じ場所）。有給の判断待ちは、タブに件数
+  // 12/1〜 「カレンダー」のタブはなくした（休み・社用は、確定シフトのカレンダーで日を押すと出る）
   const TABS = [
     ['roster', '▦', '確定シフト'],
-    ['calendar', '▣', 'カレンダー'],
-    ['attendance', '◷', '勤怠'],
     ['paid', '✉', '有給'],
+    ['attendance', '◷', '勤怠'],
     ['self', '☖', '自分の休み'],
     ['settings', '⚙', '設定'],
   ];
@@ -219,6 +200,7 @@
     if (K.notify && (key === 'roster' || key === 'self')) K.notify.markGroupRead(key === 'roster' ? 'roster' : 'requests'); // 11/29〜 開いたタブの通知は既読に
     view.tab = key;
     view.message = null;
+    view.cal = { date: null, filter: null };
     if (key === 'roster' && !view.pub) loadPublished();
     K.app.rerender();
     window.scrollTo(0, 0);
@@ -326,43 +308,133 @@
     );
   }
 
+  // 12/1〜 店舗を変える（上のカードの切り替え）：有給・確定シフトの両方
+  function setStore(id) {
+    view.storeId = id;
+    if (view.pub) view.pub.storeId = id;
+    view.cal = { date: null, filter: null };
+    view.message = null;
+    K.app.rerender();
+  }
+
+  function storeList() {
+    return view.ctx.stores.map((s) => ({ id: s.id, name: s.name }));
+  }
+
+  function closedText(store, date) {
+    if (!store || !K.calc.isStoreClosed(store, date)) return '';
+    return K.calc.closedPeriodOf(store, date) ? '休業' : '定休';
+  }
+
+  const PAID_KEYS = { pending: 'pend', approved: 'ok', rejected: 'ng' };
+  const PAID_TEXT = { pend: '申請中', ok: '承認', ng: '非承認' };
+
+  function myPaid() {
+    return (view.data.paidRequests || []).filter((r) => r.storeId === view.storeId && r.month === view.month && PAID_KEYS[r.status]).sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  // 有給のタブの上のカード：店舗・判断の期限（受付中の月だけ）・申請中／承認済み／非承認の数・希望休の未提出の人
+  function paidTop() {
+    const w = R().requestWindow();
+    const paid = myPaid();
+    const count = (st) => paid.filter((r) => r.status === st).length;
+    const due = w.open && view.month === w.month ? { label: `有給の判断の期限（${R().monthLabel(w.month)}分）`, date: C().untilLabel(w.closesOn), left: R().daysLeft(w) } : null;
+    const closedNote = !w.open ? el('p', { class: 'mgr-top__note' }, `受付期間外です（次の受付：${Number(w.opensOn.slice(5, 7))}月${Number(w.opensOn.slice(8, 10))}日から・${R().monthLabel(w.opensFor)}分）`) : view.month !== w.month ? el('p', { class: 'mgr-top__note' }, `判断できるのは、受付中の${R().monthLabel(w.month)}分だけです`) : null;
+    return C().topCard({
+      stores: storeList(),
+      storeId: view.storeId,
+      onStore: setStore,
+      due,
+      counters: [
+        { key: 'pend', label: '申請中', value: count('pending') },
+        { key: 'ok', label: '承認済み', value: count('approved') },
+        { key: 'ng', label: '非承認', value: count('rejected') },
+      ],
+      filter: view.cal.filter,
+      onFilter: (key) => {
+        view.cal.filter = key;
+        K.app.rerender();
+      },
+      extra: el('div', null, closedNote, deadlineLine(w)),
+    });
+  }
+
+  // その日の希望休（休み）・社用の人（見るだけ）
+  function dayOthers(date, wishes, bdays) {
+    const rows = [];
+    const row = (name, sub, key, label) => rows.push(el('li', { class: 'mgr-day__row' }, el('span', { class: 'mgr-day__name' }, name, sub ? el('span', { class: 'mgr-day__sub' }, sub) : null), el('span', { class: `mgr-chip2 mgr-chip2--${key}` }, label)));
+    for (const w of wishes.filter((x) => x.date === date)) row(staffName(w.staffId), '希望休（確定）', 'off', '休み');
+    for (const b of bdays.filter((x) => x.date === date)) row(staffName(b.staffId), [b.start && b.end ? `${U.formatTime(b.start)}〜${U.formatTime(b.end)}` : '1日', `${b.what}${b.detail ? ` ${b.detail}` : ''}`].join('・'), 'biz', '社用');
+    return rows.length ? el('div', null, el('h4', { class: 'mgr-day__sub-title' }, '休み・社用'), el('ul', { class: 'mgr-day__list' }, rows)) : null;
+  }
+
   function paidView() {
-    const mine = (list) => (list || []).filter((r) => r.storeId === view.storeId).sort((a, b) => a.date.localeCompare(b.date));
-    const paid = mine(view.data.paidRequests);
-    const changes = mine(view.data.changeRequests);
-    const waiting = paid.filter((r) => r.status === 'pending');
-    const done = paid.filter((r) => r.status !== 'pending');
+    const store = view.ctx.stores.find((s) => s.id === view.storeId);
+    const paid = myPaid();
+    const changes = (view.data.changeRequests || []).filter((r) => r.storeId === view.storeId).sort((a, b) => a.date.localeCompare(b.date));
     const waitingChanges = changes.filter((c) => c.status === 'pending');
+    const sel = view.cal.date;
+    const inMonth = (list) => (list || []).filter((x) => x.storeId === view.storeId && x.month === view.month);
+    const wishes = inMonth(view.data.wishRequests).filter((x) => x.status === 'approved');
+    const bdays = inMonth(view.data.businessDays).filter((x) => x.status === 'approved');
+    const cal = C().calendar({
+      month: view.month,
+      closed: (date) => closedText(store, date),
+      chipsOf: (date) => {
+        const out = [];
+        for (const key of ['pend', 'ok', 'ng']) {
+          const n = paid.filter((r) => r.date === date && PAID_KEYS[r.status] === key).length;
+          if (n) out.push({ key, text: `${PAID_TEXT[key]} ${n}` });
+        }
+        // 前の「カレンダー」のタブと同じく、希望休（休み）と社用も出す（シフトが確定する前でも見られる）
+        const off = wishes.filter((x) => x.date === date).length;
+        if (off) out.push({ key: 'off', text: `休み ${off}` });
+        const biz = bdays.filter((x) => x.date === date).length;
+        if (biz) out.push({ key: 'biz', text: `社用 ${biz}` });
+        return out;
+      },
+      selected: sel,
+      onSelect: (date) => {
+        view.cal.date = date;
+        K.app.rerender();
+      },
+      filter: view.cal.filter,
+      legend: [['pend', '有給の申請中＝判断が必要'], ['ok', '有給の承認'], ['ng', '有給の非承認'], ['off', '希望休（休み）'], ['biz', '社用']],
+    });
+    // 日を押したら、その日の申請（名前・備考・承認／非承認）。押していないときは、判断待ちの一覧
+    let detail;
+    if (sel) {
+      const list = paid.filter((r) => r.date === sel);
+      detail = el(
+        'section',
+        { class: 'mgr-day' },
+        el('h3', { class: 'mgr-day__title' }, C().dayTitle(sel)),
+        closedText(store, sel) ? el('p', { class: 'mgr-empty' }, `${closedText(store, sel)}の日です。`) : null,
+        list.length ? el('ul', { class: 'mgr-cards' }, list.map((r) => paidCard('paid', r))) : el('p', { class: 'mgr-empty' }, 'この日の有給の申請はありません。'),
+        dayOthers(sel, wishes, bdays)
+      );
+    } else {
+      const waiting = paid.filter((r) => r.status === 'pending');
+      const done = paid.filter((r) => r.status !== 'pending');
+      detail = el(
+        'section',
+        { class: 'mgr-day' },
+        el('h3', { class: 'mgr-sec' }, '判断待ち', el('span', { class: 'mgr-sec__n' }, `${waiting.length}件`)),
+        waiting.length ? el('ul', { class: 'mgr-cards' }, waiting.map((r) => paidCard('paid', r))) : el('p', { class: 'mgr-empty' }, '✓ 判断待ちの有給はありません'),
+        done.length ? el('div', null, el('h3', { class: 'mgr-sec mgr-sec--sub' }, '判断済み', el('span', { class: 'mgr-sec__n' }, `${done.length}件`)), el('ul', { class: 'mgr-cards' }, done.map((r) => paidCard('paid', r)))) : null,
+        el('p', { class: 'hint hint--left' }, '日にちを押すと、その日の申請だけが出ます。')
+      );
+    }
     return el(
       'div',
       { class: 'mgr-paid' },
-      el('h3', { class: 'mgr-sec' }, `判断待ち`, el('span', { class: 'mgr-sec__n' }, `${waiting.length}件`)),
-      waiting.length ? el('ul', { class: 'mgr-cards' }, waiting.map((r) => paidCard('paid', r))) : el('p', { class: 'mgr-empty' }, '✓ 判断待ちの有給はありません'),
+      cal,
+      detail,
       changes.length
         ? el('div', null, el('h3', { class: 'mgr-sec' }, '変更申請', el('span', { class: 'mgr-sec__n' }, `${waitingChanges.length}件 判断待ち`)), el('ul', { class: 'mgr-cards' }, changes.map((c) => paidCard('change', c))))
         : null,
-      done.length ? el('div', null, el('h3', { class: 'mgr-sec mgr-sec--sub' }, '判断済み', el('span', { class: 'mgr-sec__n' }, `${done.length}件`)), el('ul', { class: 'mgr-cards' }, done.map((r) => paidCard('paid', r)))) : null,
       el('details', { class: 'mgr-log' }, el('summary', null, '判断の履歴を見る'), logView()),
-      help(`スタッフの有給を「承認」か「非承認」にします（非承認は理由が必要で、スタッフにも表示されます）。判断できるのは受付期間の間・${R().aheadLabel()}（受付中の月）だけです。期間の外の変更はオーナーだけです。希望休は、スタッフが申請したらそのまま確定するので、判断はいりません。`)
-    );
-  }
-
-  // カレンダー：その月の休み・有給・社用（見るだけ）
-  function calendarView() {
-    const mine = (list) => (list || []).filter((r) => r.storeId === view.storeId && r.month === view.month);
-    return el(
-      'div',
-      null,
-      K.dayList.calendar({
-        month: view.month,
-        store: view.ctx.stores.find((s) => s.id === view.storeId),
-        staff: view.ctx.staff.filter((m) => m.storeId === view.storeId),
-        nameOf: staffName,
-        wishes: mine(view.data.wishRequests),
-        paid: mine(view.data.paidRequests),
-        bdays: mine(view.data.businessDays),
-      }),
-      help('その月に、だれが休み・有給・社用かをカレンダーで見られます（見るだけ）。日を押すと、その日の内容が下に出ます。')
+      help(`カレンダーのマスに、その日の有給の申請の数と、希望休（休み）・社用の人数が出ます（黄色の「申請中」が、判断が必要なもの）。日にちを押すと、名前と備考が出て、「承認」か「非承認」にできます（非承認は理由が必要で、スタッフにも表示されます）。上の数字を押すと、その種類がある日だけが濃くなります。判断できるのは受付期間の間・${R().aheadLabel()}（受付中の月）だけです。期間の外の変更はオーナーだけです。希望休は、スタッフが申請したらそのまま確定するので、判断はいりません。`)
     );
   }
 
@@ -726,35 +798,143 @@
         )
       ),
     ];
-    if (!inMonth.length) {
+    // 12/1〜 上のカード（店舗・今日の出勤・休み・有給の申請中）と、カレンダー／表の切り替え
+    const sid = view.storeId && view.ctx.stores.some((x) => x.id === view.storeId) ? view.storeId : (roster || {}).storeId;
+    const mineRoster = inMonth.find((r) => r.storeId === sid) || null;
+    // 「表」のときは、表を大きく見せるため上のカードは出さない（担当が2店舗以上なら、店舗の切り替えだけ）
+    if (view.rosterMode !== 'table' || !mineRoster) parts.unshift(rosterTop(mineRoster, sid));
+    else if (view.ctx.stores.length > 1) {
+      parts.unshift(
+        el('div', { class: 'mgr-top mgr-top--slim' }, el('select', { class: 'mgr-top__select', 'aria-label': '店舗を選ぶ', onchange: (ev) => setStore(ev.currentTarget.value) }, view.ctx.stores.map((x) => el('option', { value: x.id, selected: x.id === sid }, x.name))))
+      );
+    }
+    if (!mineRoster) {
       parts.push(el('p', { class: 'empty-row' }, `${R().monthLabel(p.month)}に確定したシフトは、まだありません。`), pubNote());
       return el('div', null, parts);
     }
     parts.push(
       el(
         'div',
-        { class: 'req-choices' },
-        inMonth.map((r) =>
-          el(
-            'button',
-            {
-              type: 'button',
-              class: `req-choice${roster && r.storeId === roster.storeId ? ' is-selected' : ''}`,
-              style: { '--store-color': r.storeColor },
-              'aria-pressed': String(Boolean(roster && r.storeId === roster.storeId)),
-              onclick: () => {
-                p.storeId = r.storeId;
-                K.app.rerender();
-              },
-            },
-            r.storeName
-          )
+        { class: 'segment segment--compact mgr-roster-mode', role: 'group', 'aria-label': '見せ方' },
+        [['cal', 'カレンダー'], ['table', '表']].map(([key, label]) =>
+          el('button', { type: 'button', class: `segment__btn${view.rosterMode === key ? ' is-selected' : ''}`, 'aria-pressed': String(view.rosterMode === key), onclick: () => { view.rosterMode = key; view.cal = { date: null, filter: null }; K.app.rerender(); } }, label)
         )
       )
     );
-    parts.push(fitBar(), pubRoster(roster), pubNote());
-    setTimeout(fitRoster, 0);
+    if (view.rosterMode === 'table') {
+      parts.push(fitBar(), pubRoster(mineRoster), pubNote());
+      setTimeout(fitRoster, 0);
+      return el('div', null, parts);
+    }
+    parts.push(rosterCalendar(mineRoster), rosterDay(mineRoster), pubNote());
     return el('div', null, parts);
+  }
+
+  // その日の確定シフトの数：出勤・休み・社用
+  function dayCounts(roster, d) {
+    const c = { work: 0, off: 0, biz: 0 };
+    for (const m of roster.staff) {
+      const cell = d.cells[m.id];
+      if (!cell) continue;
+      if (cell.k === 'work') c.work += 1;
+      else if (cell.k === 'off') c.off += 1;
+      else if (cell.k === 'business') c.biz += 1;
+    }
+    return c;
+  }
+
+  // 申請中の有給（申請のデータを読んでいる月だけ）
+  function pendingPaidOn(storeId, date) {
+    return ((view.data && view.data.paidRequests) || []).filter((r) => r.storeId === storeId && r.date === date && r.status === 'pending');
+  }
+
+  function rosterTop(roster, storeId) {
+    const today = U.todayStr();
+    const d = roster ? roster.days.find((x) => x.date === today) : null;
+    const offDays = roster ? roster.days.reduce((n, x) => n + dayCounts(roster, x).off, 0) : 0;
+    const pend = ((view.data && view.data.paidRequests) || []).filter((r) => r.storeId === storeId && r.status === 'pending' && (!roster || r.month === roster.month)).length;
+    return C().topCard({
+      stores: storeList(),
+      storeId,
+      onStore: setStore,
+      due: null,
+      counters: [
+        { key: 'work', label: '今日の出勤', value: d && !d.closed ? `${dayCounts(roster, d).work}人` : '—' },
+        { key: 'off', label: 'この月の休み', value: `${offDays}日` },
+        { key: 'pend', label: '有給の申請中', value: `${pend}件` },
+      ],
+      filter: view.cal.filter,
+      onFilter: (key) => {
+        view.cal.filter = key;
+        K.app.rerender();
+      },
+    });
+  }
+
+  function rosterCalendar(roster) {
+    const byDate = new Map(roster.days.map((d) => [d.date, d]));
+    return C().calendar({
+      month: roster.month,
+      closed: (date) => {
+        const d = byDate.get(date);
+        if (!d || !d.closed) return '';
+        const tag = Object.values(d.cells).find((c) => c && c.k === 'closed' && c.t);
+        return tag ? tag.t : '定休';
+      },
+      chipsOf: (date) => {
+        const d = byDate.get(date);
+        if (!d) return [];
+        const c = dayCounts(roster, d);
+        const out = [{ key: 'work', text: `出勤 ${c.work}` }];
+        if (c.off) out.push({ key: 'off', text: `休み ${c.off}` });
+        if (c.biz) out.push({ key: 'biz', text: `社用 ${c.biz}` });
+        const pend = pendingPaidOn(roster.storeId, date).length;
+        if (pend) out.push({ key: 'pend', text: `申請中 ${pend}` });
+        return out;
+      },
+      selected: view.cal.date,
+      onSelect: (date) => {
+        view.cal.date = date;
+        K.app.rerender();
+      },
+      filter: view.cal.filter === 'work' ? null : view.cal.filter,
+      legend: [['work', '出勤の人数'], ['off', '休み（有給を含む）'], ['biz', '社用'], ['pend', '有給の申請中']],
+    });
+  }
+
+  // 日を押したとき：その日の出勤（時間）・社用・休み・有給の申請中
+  function rosterDay(roster) {
+    const date = view.cal.date;
+    if (!date) return el('section', { class: 'mgr-day' }, el('p', { class: 'hint hint--left' }, '日にちを押すと、その日に出勤する人・休みの人が出ます。'));
+    const d = roster.days.find((x) => x.date === date);
+    const rows = [];
+    const row = (name, sub, key, label) => rows.push(el('li', { class: 'mgr-day__row' }, el('span', { class: 'mgr-day__name' }, name, sub ? el('span', { class: 'mgr-day__sub' }, sub) : null), el('span', { class: `mgr-chip2 mgr-chip2--${key}` }, label)));
+    if (d && !d.closed) {
+      const bdays = ((view.data && view.data.businessDays) || []).filter((b) => b.storeId === roster.storeId && b.date === date);
+      for (const m of roster.staff) {
+        const c = d.cells[m.id];
+        if (c && c.k === 'work') row(m.name, c.t, 'work', '出勤');
+      }
+      for (const m of roster.staff) {
+        const c = d.cells[m.id];
+        if (c && c.k === 'business') {
+          const b = bdays.find((x) => x.staffId === m.id);
+          row(m.name, [c.t, b ? `${b.what}${b.detail ? ` ${b.detail}` : ''}` : ''].filter(Boolean).join('・'), 'biz', '社用');
+        }
+      }
+      for (const m of roster.staff) {
+        const c = d.cells[m.id];
+        if (c && c.k === 'off') row(m.name, '', 'off', '休み');
+      }
+      for (const r of pendingPaidOn(roster.storeId, date)) row(staffName(r.staffId), '有給を申請中（判断は「有給」のタブ）', 'pend', '申請中');
+    }
+    return el(
+      'section',
+      { class: 'mgr-day' },
+      el('h3', { class: 'mgr-day__title' }, C().dayTitle(date)),
+      d && d.hours ? el('p', { class: 'mgr-day__note' }, `特別営業時間：${d.hours}`) : null,
+      !d || d.closed ? el('p', { class: 'mgr-empty' }, '定休日・休業の日です。') : rows.length ? el('ul', { class: 'mgr-day__list' }, rows) : el('p', { class: 'mgr-empty' }, 'この日のシフトはありません。')
+    );
   }
 
   function pubNote() {
@@ -940,6 +1120,7 @@
       container.append(hero(), el('p', { class: 'form-error' }, (view.message && view.message.text) || '担当店舗が見つかりませんでした。オーナーに連絡してください。'), accountSection());
       return;
     }
+    if (view.tab === 'calendar') view.tab = 'roster'; // 12/1〜 カレンダーのタブはなくした
     if (view.tab === 'self' && !view.account) view.tab = 'paid';
     if (view.tab === 'roster' && !view.pub) setTimeout(loadPublished, 0);
     // 上の見出しに、今のタブの名前（管理者の画面と同じ）
@@ -949,17 +1130,16 @@
     const me = selfMember();
     const parts = [];
     // 有給のタブ：上に「あいさつ」（担当店舗・判断待ちの件数・受付の状況）。確定シフトのタブ：勤怠の締めのお知らせ
-    if (view.tab === 'paid') parts.push(hero());
+    if (view.tab === 'paid') parts.push(attendanceNotice(), paidTop());
     if (view.tab === 'roster') parts.push(attendanceNotice());
     // 11/14〜 スマホの打刻（GPS）：幹部がスタッフとしても登録されているときは、勤怠のタブの上に「打刻」のカード
     if (view.tab === 'attendance' && me && K.phonePunch) parts.push(K.phonePunch.card(me));
-    if (view.tab === 'paid' || view.tab === 'calendar') {
-      // 担当が2店舗以上の人だけ、店舗を選ぶ。月の切り替え
-      if (view.ctx.stores.length > 1) parts.push(el('div', { class: 'mgr-stores' }, storeChips()));
+    if (view.tab === 'paid') {
+      // 月の切り替え（店舗は上のカードで選ぶ）
       parts.push(el('div', { class: 'mgr-bar mgr-bar--slim' }, monthNav()));
     }
     if (view.message && view.message.text) parts.push(el('p', { class: view.message.ok ? 'sync__result' : 'form-error', role: 'status' }, view.message.text));
-    const body = view.tab === 'paid' ? paidView() : view.tab === 'calendar' ? calendarView() : view.tab === 'self' ? selfView() : view.tab === 'attendance' ? attendanceView() : view.tab === 'settings' ? settingsView() : rosterView();
+    const body = view.tab === 'paid' ? paidView() : view.tab === 'self' ? selfView() : view.tab === 'attendance' ? attendanceView() : view.tab === 'settings' ? settingsView() : rosterView();
     parts.push(el('section', { class: `card req-card mgr-body mgr-body--${view.tab}` }, body));
     parts.push(nav());
     container.append(...parts.filter(Boolean));
