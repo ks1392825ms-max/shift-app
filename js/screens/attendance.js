@@ -29,6 +29,7 @@
     st.error = '';
     const key = `${st.storeId}|${st.month}`;
     st.loadingKey = key;
+    st.others = {}; // 2店舗の合計用に読んだ、ほかの店舗の記録（店舗・月を変えたら読み直す）
     try {
       const [data, plan, settings] = await Promise.all([A().backend().loadAttendance(st.storeId, st.month), ctx.planSource(st.storeId, st.month), st.settings ? Promise.resolve(st.settings) : A().backend().loadAttendanceSettings()]);
       if (st.loadingKey !== key) return;
@@ -54,6 +55,98 @@
 
   function table(st, ctx) {
     return A().monthTable({ month: st.month, staff: ctx.staffOf(st.storeId), planOf: st.plan, punches: st.data.punches, edits: st.data.edits, checks: st.data.checks || [], patterns: ctx.patternsOf ? ctx.patternsOf(st.storeId) : [] });
+  }
+
+  // ---- 2店舗の合計（12/1〜 v60） ----
+  // 今の店舗の人のうち、ほかの店舗にも記録がある人（「ほかの店舗の同じ人」でつないだ personId が同じ）
+  //   → Map（今の店舗のスタッフID → [{ store, staff }]）。名前やメールでは合わせない
+  function linksOf(st, ctx) {
+    const mine = ctx.staffOf(st.storeId).filter((m) => m.personId);
+    const out = new Map();
+    if (!mine.length) return out;
+    for (const s of ctx.stores) {
+      if (s.id === st.storeId) continue;
+      for (const o of ctx.staffOf(s.id)) {
+        const m = o.personId ? mine.find((x) => x.personId === o.personId) : null;
+        if (m) out.set(m.id, (out.get(m.id) || []).concat({ store: s, staff: o }));
+      }
+    }
+    return out;
+  }
+  // ほかの店舗の、その月の打刻と予定（読むだけ。読み終わったら画面を作り直す）
+  function otherData(st, ctx, storeId) {
+    st.others = st.others || {};
+    const key = `${storeId}|${st.month}`;
+    if (!st.others[key]) {
+      const o = (st.others[key] = { data: null, plan: null, error: '' });
+      Promise.all([A().backend().loadAttendance(storeId, st.month), ctx.planSource(storeId, st.month)])
+        .then(([data, plan]) => Object.assign(o, { data, plan }))
+        .catch((err) => (o.error = (err && err.message) || '読み込めませんでした'))
+        .then(() => K.app.rerender());
+    }
+    return st.others[key];
+  }
+  // 集計表の行に、2店舗の合計（row.combined）と印（row.linked）を付ける。戻り値：{ count（2店舗の人数）, loading, error }
+  function attachCombined(st, ctx, rows) {
+    const links = linksOf(st, ctx);
+    const res = { count: 0, loading: false, error: '' };
+    if (!links.size) return res;
+    const here = ctx.stores.find((s) => s.id === st.storeId) || { name: '' };
+    for (const r of rows) {
+      const list = links.get(r.staff.id);
+      if (!list) continue;
+      res.count += 1;
+      r.linked = true;
+      const parts = [{ storeName: here.name, row: r }];
+      let ready = true;
+      for (const { store, staff } of list) {
+        const o = otherData(st, ctx, store.id);
+        if (o.error) res.error = o.error;
+        if (!o.data) {
+          ready = false;
+          continue;
+        }
+        const [row] = A().monthTable({ month: st.month, staff: [staff], planOf: o.plan, punches: o.data.punches, edits: o.data.edits, checks: o.data.checks || [], patterns: ctx.patternsOf ? ctx.patternsOf(store.id) : [] });
+        parts.push({ storeName: store.name, row });
+      }
+      if (ready) r.combined = A().combine(parts);
+      else if (!res.error) res.loading = true;
+    }
+    return res;
+  }
+  // 「2店舗の合計」のタブの中身
+  function combinedView(rows, res) {
+    const linked = rows.filter((r) => r.combined);
+    const notes = [];
+    if (res.loading) notes.push(el('p', { class: 'att-note' }, 'ほかの店舗の記録を読み込んでいます…'));
+    if (res.error) notes.push(el('p', { class: 'att-note att-bad' }, `ほかの店舗の記録を読み込めませんでした（${res.error}）`));
+    if (!linked.length) return el('div', null, notes);
+    return el(
+      'div',
+      { class: 'att-combined' },
+      notes,
+      el(
+        'div',
+        { class: 'att-scroll' },
+        el(
+          'table',
+          { class: 'att-table att-table--sum att-table--combined' },
+          el('thead', null, el('tr', null, A().COMBINED_HEAD.map((h) => el('th', null, h)))),
+          linked.map((r) =>
+            el(
+              'tbody',
+              null,
+              A().combinedRows(r.staff.name, r.combined).map((cells, i, all) => el('tr', { class: i === all.length - 1 ? 'is-total' : '' }, cells.map((c, j) => (j > 0 ? el('td', null, c) : i ? null : el('th', { scope: 'rowgroup', rowspan: all.length }, c)))))
+            )
+          )
+        )
+      ),
+      linked.flatMap((r) => {
+        const lines = A().combinedLines(r.combined).slice(1);
+        return lines.length ? [el('p', { class: `att-note${r.combined.over8.length ? ' att-combined__warn' : ''}` }, `${r.staff.name}：${lines.join('')}`)] : [];
+      }),
+      el('p', { class: 'att-note' }, '出勤日数は、同じ日に2店舗で働いても1日と数えます。時間は2店舗の分を足します。法律の残業（1日8時間を超えた分）は2店舗の時間を足して数えるので、8時間を超えた日は給与の計算で確かめてください。2店舗の人は、設定 › スタッフの「ほかの店舗の同じ人」でつないだ人です。')
+    );
   }
 
   // 直せるか：管理者はいつでも。幹部は担当店舗を、締めの前まで（ほかの店舗は見る・出力だけ）
@@ -339,6 +432,7 @@
       );
     }
     const rows = table(st, ctx);
+    const combinedRes = attachCombined(st, ctx, rows);
     const store = ctx.stores.find((s) => s.id === st.storeId);
     // 出力する人：全員（1人1枚）か、1人だけ（11/12〜）
     if (st.outStaff && !rows.some((r) => r.staff.id === st.outStaff)) st.outStaff = '';
@@ -356,7 +450,7 @@
       )
     );
     // 見かた（11/13〜）：全体（全員の集計）か、個人（会社の勤怠集計表の形。‹ › でほかの人へ）
-    const view = st.sumView === 'person' && rows.length ? 'person' : 'all';
+    const view = st.sumView === 'person' && rows.length ? 'person' : st.sumView === 'both' && combinedRes.count ? 'both' : 'all';
     const openPerson = (id) => {
       st.sumView = 'person';
       st.personId = id;
@@ -365,7 +459,7 @@
     const tabs = el(
       'div',
       { class: 'segment att-sumtabs', role: 'tablist', 'aria-label': '集計表の見かた' },
-      [['all', '全体'], ['person', '個人']].map(([k, t]) => el('button', { type: 'button', role: 'tab', class: `segment__btn${view === k ? ' is-selected' : ''}`, 'aria-selected': String(view === k), disabled: k === 'person' && !rows.length, onclick: () => { st.sumView = k; K.app.rerender(); } }, t))
+      [['all', '全体'], ['person', '個人'], ...(combinedRes.count ? [['both', '2店舗の合計']] : [])].map(([k, t]) => el('button', { type: 'button', role: 'tab', class: `segment__btn${view === k ? ' is-selected' : ''}`, 'aria-selected': String(view === k), disabled: k === 'person' && !rows.length, onclick: () => { st.sumView = k; K.app.rerender(); } }, t))
     );
     let body;
     if (view === 'all') {
@@ -376,10 +470,12 @@
           'table',
           { class: 'att-table att-table--sum' },
           el('thead', null, el('tr', null, A().SUMMARY_HEAD.map((h) => el('th', null, h)))),
-          el('tbody', null, rows.map((r) => el('tr', null, A().summaryRow(r).map((c, i) => (i ? el('td', { class: (i === 8 && r.total.shortDays) || (i === 9 && r.total.missingOut) ? 'att-bad' : '' }, c) : el('th', { scope: 'row' }, el('button', { type: 'button', class: 'att-sum-name', title: `${c}の勤怠集計表を見る`, onclick: () => openPerson(r.staff.id) }, c))))))),
+          el('tbody', null, rows.map((r) => el('tr', null, A().summaryRow(r).map((c, i) => (i ? el('td', { class: (i === 8 && r.total.shortDays) || (i === 9 && r.total.missingOut) ? 'att-bad' : '' }, c) : el('th', { scope: 'row' }, el('button', { type: 'button', class: 'att-sum-name', title: `${c}の勤怠集計表を見る`, onclick: () => openPerson(r.staff.id) }, c, r.linked ? el('span', { class: 'att-two' }, '2店舗') : null))))))),
           el('tfoot', null, el('tr', null, A().totalRow(rows).map((c, i) => (i ? el('td', null, c) : el('th', { scope: 'row' }, c)))))
         )
       );
+    } else if (view === 'both') {
+      body = combinedView(rows, combinedRes);
     } else {
       if (!st.personId || !rows.some((r) => r.staff.id === st.personId)) st.personId = rows[0].staff.id;
       const i = rows.findIndex((r) => r.staff.id === st.personId);
@@ -563,7 +659,8 @@
 
   // 集計表に出すスタッフの情報（表示名・従業員番号・氏名・職種）
   function staffInfo(m) {
-    return { id: m.id, name: m.name, fullName: m.fullName || '', employeeNo: m.employeeNo || '', position: m.position || m.role || '' };
+    // personId：「ほかの店舗の同じ人」のつながり（12/1〜 2店舗の合計に使う。幹部は名簿から読む）
+    return { id: m.id, name: m.name, fullName: m.fullName || '', employeeNo: m.employeeNo || '', position: m.position || m.role || '', personId: m.personId || null };
   }
   // その店舗で使える勤務パターンの開始・終了・休憩（残業の計算の「予定の労働」に使う）
   function storePatterns(storeId) {

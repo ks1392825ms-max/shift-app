@@ -8161,6 +8161,26 @@ body.is-kv-full .kv-back {
   cursor: pointer;
 }
 
+/* 12/1〜 2店舗の合計（v60） */
+.att-two {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent, #2f6f5e) 14%, transparent);
+  color: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+.att-table--combined tbody + tbody { border-top: 2px solid var(--border, #d9d9d4); }
+.att-table--combined th[scope='rowgroup'] { vertical-align: middle; text-align: left; }
+.att-table--combined tr.is-total td { font-weight: 700; background: color-mix(in srgb, currentColor 5%, transparent); }
+.att-combined__warn { color: #b45309; font-weight: 600; }
+.ks-combined { color: #111; font-weight: 600; }
+
 .att-person__nav {
   display: grid;
   grid-template-columns: 48px 1fr 48px;

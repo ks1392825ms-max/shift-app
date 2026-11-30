@@ -638,6 +638,49 @@
     return sumCells('合計', s);
   }
 
+  // ---- 2店舗の合計（12/1〜 v60）：「ほかの店舗の同じ人」でつないだ記録を、店舗ごとの表から合わせる ----
+  //   parts：[{ storeName, row }]（row は monthTable の1人分。最初が今見ている店舗）
+  //   出勤日数は、どちらかの店舗で出勤した日を1日と数える（同じ日に2店舗でも1日）。時間・回数は足す
+  //   同じ日に2店舗で働いた日（both）と、そのうち実働の合計が8時間を超えた日（over8：法律の残業は2店舗を足して数えるため）
+  const DAY_LIMIT_MIN = 8 * 60;
+  const SUM_KEYS = ['workMin', 'breakMin', 'outMin', 'overMin', 'shortDays', 'missingOut', 'edited', 'paidDays', 'late', 'leftEarly', 'cameEarly', 'pending'];
+  function combine(parts) {
+    const total = summarize([]);
+    for (const p of parts) for (const k of SUM_KEYS) total[k] += p.row.total[k] || 0;
+    const byDate = new Map();
+    for (const p of parts) {
+      for (const d of p.row.days) {
+        if (!d.in) continue;
+        const x = byDate.get(d.date) || { date: d.date, stores: [], workMin: 0 };
+        x.stores.push(p.storeName);
+        x.workMin += d.workMin || 0;
+        byDate.set(d.date, x);
+      }
+    }
+    const days = [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+    total.workDays = days.length;
+    const both = days.filter((x) => x.stores.length > 1);
+    return { parts: parts.map((p) => ({ storeName: p.storeName, total: p.row.total })), total, both, over8: both.filter((x) => x.workMin > DAY_LIMIT_MIN) };
+  }
+  // 表（画面・Excel）：店舗ごとの行と、合計の行
+  const COMBINED_HEAD = ['名前', '店舗', '出勤日数', '実働（時）', '残業（時）', '外出（時）', '有給'];
+  function combinedCells(name, storeName, t) {
+    return [name, storeName, `${t.workDays}日`, hours(t.workMin), hours(t.overMin), hours(t.outMin), `${t.paidDays}日`];
+  }
+  function combinedRows(name, c) {
+    return [...c.parts.map((p) => combinedCells(name, p.storeName, p.total)), combinedCells(name, '合計', c.total)];
+  }
+  // 1人分の紙の下に足す文（1行目：合計。2行目：8時間を超えた日。なければ1行だけ）
+  function combinedLines(c) {
+    const each = c.parts.map((p) => `${p.storeName} ${hours(p.total.workMin)}`).join('・');
+    const lines = [`${c.parts.length}店舗の合計：出勤 ${c.total.workDays}日　実働 ${hours(c.total.workMin)}時間（${each}）　残業 ${hours(c.total.overMin)}時間　有給 ${c.total.paidDays}日`];
+    if (c.both.length) {
+      const over = c.over8.map((x) => `${dayLabel(x.date)}（${wdLabel(x.date)}）${hours(x.workMin)}時間`).join('、');
+      lines.push(`同じ日に2店舗で働いた日 ${c.both.length}日${over ? `。うち1日8時間を超えた日：${over}` : ''}`);
+    }
+    return lines;
+  }
+
   // Excel（.xlsx）：1人1シート（A4 縦・1ページに収まる設定）。2人以上のときは、1枚目に全員の集計
   function sheetOf(row, args) {
     const info = sheetInfo(row, args);
@@ -664,12 +707,15 @@
       })(),
       [c(sheetExtra(row.total), 'small')],
     ];
+    const extraLines = row.combined ? combinedLines(row.combined) : [];
+    const extraAt = rows.length;
+    for (const line of extraLines) rows.push([c(line, 'small')]);
     const n = row.days.length;
     const tot = 6 + n + 2; // 合計の見出しの行（0始まり）
     return {
       rows,
       cols: [16, 9, 9, 9, 9, 9, 9],
-      merges: ['A1:G1', 'B3:C3', 'E3:G3', 'B4:C4', 'E4:G4', `A${tot + 1}:B${tot + 1}`, `C${tot + 1}:D${tot + 1}`, `F${tot + 1}:G${tot + 1}`, `A${tot + 2}:B${tot + 2}`, `C${tot + 2}:D${tot + 2}`, `F${tot + 2}:G${tot + 2}`, `A${tot + 3}:G${tot + 3}`],
+      merges: ['A1:G1', 'B3:C3', 'E3:G3', 'B4:C4', 'E4:G4', `A${tot + 1}:B${tot + 1}`, `C${tot + 1}:D${tot + 1}`, `F${tot + 1}:G${tot + 1}`, `A${tot + 2}:B${tot + 2}`, `C${tot + 2}:D${tot + 2}`, `F${tot + 2}:G${tot + 2}`, `A${tot + 3}:G${tot + 3}`, ...extraLines.map((_, i) => `A${extraAt + i + 1}:G${extraAt + i + 1}`)],
       page: { portrait: true, fit: true },
     };
   }
@@ -680,6 +726,12 @@
     if (rows.length > 1) {
       sheets.push({ name: '集計', rows: [[title], [], SUMMARY_HEAD, ...rows.map(summaryRow), totalRow(rows)] });
       used.add('集計');
+    }
+    // 12/1〜 2店舗に記録がある人がいれば「2店舗の合計」のシート
+    const linked = rows.filter((r) => r.combined);
+    if (linked.length) {
+      sheets.push({ name: '2店舗の合計', rows: [[`${title}（2店舗に記録がある人）`], [], COMBINED_HEAD, ...linked.flatMap((r) => combinedRows(r.staff.name, r.combined)), [], ...linked.flatMap((r) => combinedLines(r.combined).map((l) => [`${r.staff.name}：${l}`]))] });
+      used.add('2店舗の合計');
     }
     for (const r of rows) {
       let name = String(r.staff.name).replace(/[\\/?*[\]:]/g, '').slice(0, 28) || 'スタッフ';
@@ -735,7 +787,8 @@
         )
       ),
       el('table', { class: 'ks-total' }, el('tbody', null, el('tr', null, TOTAL_HEAD.map((h) => el('th', null, h))), el('tr', null, t.map((v) => el('td', null, v))))),
-      el('p', { class: 'ks-extra' }, sheetExtra(row.total))
+      el('p', { class: 'ks-extra' }, sheetExtra(row.total)),
+      row.combined ? combinedLines(row.combined).map((l) => el('p', { class: 'ks-extra ks-combined' }, l)) : null
     );
   }
 
@@ -841,6 +894,7 @@
       { h: 9.5, cells: t, text: { pt: 12, weight: 600, align: 'center' } },
     ]);
     P.text(ctx, sheetExtra(row.total), PDF_X, y + 4, PDF_W, { pt: 8, color: '#555', pad: 0 });
+    if (row.combined) combinedLines(row.combined).forEach((l, i) => P.text(ctx, l, PDF_X, y + 9.5 + i * 5, PDF_W, { pt: 8.5, color: '#111', pad: 0, minPt: 6 }));
     return canvas;
   }
 
@@ -985,6 +1039,10 @@
     TOTAL_HEAD,
     summaryRow,
     totalRow,
+    combine,
+    COMBINED_HEAD,
+    combinedRows,
+    combinedLines,
     sheetDayRow,
     sheetInfo,
     sheetTotals,
