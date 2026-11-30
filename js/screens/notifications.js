@@ -143,6 +143,38 @@
     return el('span', { class: `notify-kind notify-kind--${N().groupOf(n)}${n.kind === 'important' ? ' notify-kind--important' : ''}${n.kind === 'paid_rejected' ? ' notify-kind--ng' : ''}` }, N().kindLabel(n.kind));
   }
 
+  // 11/30〜 ホーム画面のアイコンに未読の数を出す欄（許可は、ボタンを押したときだけ聞く）
+  function iconBadgeBox() {
+    const st = N().iconBadgeState();
+    const text = {
+      'need-home': 'ホーム画面に追加したアプリで開くと、アイコンに未読の数を出せます。',
+      unsupported: 'この端末では、アイコンに未読の数を出せません（iPhone は iOS 16.4 以降で使えます）。',
+      default: 'ホーム画面のアイコンに、未読の数を出せます。数は、アプリを開いたときに新しくなります。',
+      granted: '✓ ホーム画面のアイコンに、未読の数を出しています。数は、アプリを開いたときに新しくなります。',
+      denied: '通知が許可されていないため、アイコンに数を出せません。iPhone の「設定」→「通知」→ このアプリの名前 で「通知を許可」をオンにすると出せます。',
+    }[st];
+    return el(
+      'div',
+      { class: `notify-icon-badge is-${st}` },
+      el('p', { class: 'notify-icon-badge__text' }, text),
+      st === 'default'
+        ? el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn--ghost btn--block notify-icon-badge__btn',
+              onclick: async () => {
+                const r = await N().enableIconBadge();
+                if (r === 'granted') K.app.toast('アイコンに未読の数を出します。');
+                paint();
+              },
+            },
+            'アイコンに未読の数を出す'
+          )
+        : null
+    );
+  }
+
   function listView() {
     const items = N().list();
     const unreadN = N().unreadCount();
@@ -182,14 +214,17 @@
     }
     if (N().error() && !N().loaded()) {
       parts.push(el('p', { class: 'form-error' }, '通知を読み込めませんでした。電波の状態を確認してください。'));
+      parts.push(iconBadgeBox());
       return parts;
     }
     if (!N().loaded()) {
       parts.push(el('p', { class: 'hint' }, '読み込んでいます…'));
+      parts.push(iconBadgeBox());
       return parts;
     }
     if (!items.length) {
       parts.push(el('p', { class: 'empty-row notify-empty' }, '通知はありません'));
+      parts.push(iconBadgeBox());
       return parts;
     }
     parts.push(
@@ -213,6 +248,7 @@
       )
     );
     parts.push(el('p', { class: 'hint hint--left notify-keep' }, `通知は${N().KEEP_DAYS}日たつと消えます。`));
+    parts.push(iconBadgeBox());
     return parts;
   }
 

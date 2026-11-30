@@ -9462,3 +9462,24 @@ body.is-gate .bottom-nav.mgr-nav {
     stroke-dashoffset: 0;
   }
 }
+
+/* ---- 通知：ホーム画面のアイコンに未読の数を出す欄（11/30〜） ---- */
+.notify-icon-badge {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.notify-icon-badge__text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+.notify-icon-badge.is-granted .notify-icon-badge__text {
+  color: var(--text);
+}
+.notify-icon-badge__btn {
+  margin-top: 10px;
+}

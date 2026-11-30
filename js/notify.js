@@ -132,6 +132,37 @@
     }
   }
 
+  // 11/30〜 ホーム画面のアイコンの数字を出せるか
+  //   'need-home'：ホーム画面に追加したアプリで開いていない（iPhone は Safari のタブでは使えない）
+  //   'unsupported'：この端末では使えない（iPhone は iOS 16.4 以降）
+  //   'default'：まだ許可を聞いていない／'granted'：出している／'denied'：許可されなかった
+  function iconBadgeState() {
+    try {
+      const standalone = (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || (typeof navigator !== 'undefined' && navigator.standalone === true);
+      if (!standalone) return 'need-home';
+      if (typeof navigator === 'undefined' || !('setAppBadge' in navigator) || typeof Notification === 'undefined') return 'unsupported';
+      const p = Notification.permission;
+      return p === 'granted' || p === 'denied' ? p : 'default';
+    } catch (err) {
+      return 'unsupported';
+    }
+  }
+
+  // アイコンに数字を出すため、通知の許可を聞く（ボタンを押したときだけ呼ぶ。勝手には聞かない）
+  // 通知そのもの（プッシュ通知）は、まだ送らない。許可されたら、今の未読の数をアイコンに出す
+  async function enableIconBadge() {
+    if (iconBadgeState() !== 'default') return iconBadgeState();
+    let result = 'default';
+    try {
+      result = await Notification.requestPermission();
+    } catch (err) {
+      result = Notification.permission || 'default';
+    }
+    updateAppBadge();
+    changed();
+    return result;
+  }
+
   // ---- 既読にする ----
 
   async function markRead(ids) {
@@ -514,6 +545,8 @@
     unread,
     unreadCount,
     badgeText,
+    iconBadgeState,
+    enableIconBadge,
     groupOf,
     kindLabel,
     markRead,
