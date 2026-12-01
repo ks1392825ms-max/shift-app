@@ -9891,3 +9891,88 @@ body.is-gate .bottom-nav.mgr-nav {
   font-size: 13px;
   color: var(--text-muted);
 }
+
+/* ==== シフト転記アシスタント（12/1〜 v63）：SALON BOARD の表・coming-soon のまとまり・入力漏れ・勤務パターン ==== */
+.bk-modes { margin: 4px 0 10px; max-width: 520px; }
+.bk-modes .segment__btn { white-space: nowrap; }
+.bk-issues { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); margin-bottom: 10px; }
+.bk-issues > summary { cursor: pointer; padding: 10px 14px; font-weight: 800; list-style-position: inside; }
+.bk-issues.has-bad > summary { color: #b42318; }
+.bk-issues > summary small { font-weight: 600; color: var(--text-muted); }
+.bk-issues__list { list-style: none; margin: 0; padding: 0 14px 10px; display: grid; gap: 6px; }
+.bk-issues__list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 0.86rem; padding-top: 6px; border-top: 1px solid var(--border); }
+.bk-issues__list li .btn { margin-left: auto; }
+.bk-issues__tag { flex: none; font-size: 0.72rem; font-weight: 800; border-radius: 6px; padding: 1px 7px; background: #eceef1; color: #3b3f46; }
+.bk-issues__list li.is-bad .bk-issues__tag { background: #ffe0e0; color: #b42318; }
+.bk-issues__list li.is-todo .bk-issues__tag { background: #fff1c2; color: #8a5a00; }
+.bk-sb__top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); padding: 10px 14px; margin-bottom: 8px; }
+.bk-sb__top small { color: var(--text-muted); }
+.bk-bar--inline { display: inline-block; width: 160px; vertical-align: middle; }
+.bk-half { margin: 10px 2px 4px; font-size: 0.8rem; font-weight: 800; color: var(--text-muted); }
+.bk-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.bk-grid { border-collapse: separate; border-spacing: 3px; font-size: 0.8rem; }
+.bk-grid th { font-size: 0.74rem; font-weight: 800; background: #f5ecd2; color: #333; border-radius: 5px; padding: 4px 3px; white-space: nowrap; }
+.bk-grid th.is-sun { color: #d64545; } .bk-grid th.is-sat { color: #2f6fdb; }
+.bk-grid__name { text-align: left !important; padding: 4px 8px !important; white-space: nowrap; position: sticky; left: 0; z-index: 1; }
+.bk-grid tbody .bk-grid__name { background: var(--surface); color: var(--text); font-size: 0.85rem; }
+.bk-grid tr.is-current .bk-grid__name { background: #fff6c2; color: #16181d; }
+.bk-grid tr.is-done td.bk-cell { opacity: 0.45; }
+.bk-grid__check { padding: 0 2px; }
+.bk-check--slim { min-height: 0; padding: 4px 8px; grid-template-columns: 22px auto; gap: 6px; border-radius: 10px; white-space: nowrap; }
+.bk-check--slim .bk-check__box { width: 20px; height: 20px; border-radius: 6px; font-size: 0.8rem; }
+.bk-check--slim .bk-check__text b { font-size: 0.76rem; }
+.bk-check--slim .bk-check__text small { font-size: 0.66rem; }
+.bk-mini { display: inline-grid; place-items: center; min-width: 22px; height: 22px; border-radius: 6px; font-weight: 900; color: var(--text-muted); }
+.bk-mini.is-done { background: #dcf3e4; color: #146c3a; } .bk-mini.is-changed { background: #ffe0e0; color: #b42318; }
+.bk-cell { padding: 0; }
+.bk-cell button { width: 100%; min-width: 34px; min-height: 32px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-weight: 800; cursor: pointer; padding: 0 3px; white-space: nowrap; }
+.bk-cell.is-work button { background: #eef3ff; color: #1f3f8f; }
+.bk-cell.is-off button { background: #c9d1e0; color: #2b3a55; }
+.bk-cell.is-closed button { background: #d6d6d2; color: #555; }
+.bk-cell.is-biz button { background: #efe4ff; color: #6b3fc4; }
+.bk-cell.is-warn button, .bk-cell.is-none button { background: #ffe0e0; color: #b42318; }
+.bk-cell.is-picked button { outline: 3px solid var(--text); outline-offset: -1px; }
+.bk-pick { margin: 6px 0; padding: 8px 12px; border-radius: 12px; background: #fff6c2; color: #16181d; font-size: 0.9rem; }
+.bk-legend { font-size: 0.78rem; color: var(--text-muted); margin: 8px 2px; }
+.bk-cs__who { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0; }
+.bk-cs__arrow { width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font-size: 1.2rem; font-weight: 800; cursor: pointer; }
+.bk-cs__name { display: grid; } .bk-cs__name b { font-size: 1.15rem; } .bk-cs__name small { color: var(--text-muted); }
+.bk-cs__body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 14px; align-items: start; }
+.bk-cs__groups { display: grid; gap: 8px; }
+.bk-grp { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 2px solid transparent; background: #eef3ff; color: #16181d; font: inherit; cursor: pointer; }
+.bk-grp b { font-size: 1rem; } .bk-grp small { color: #4a4e55; font-size: 0.78rem; } .bk-grp__days { font-weight: 800; font-size: 0.85rem; }
+.bk-grp.is-off { background: #e3e8ff; } .bk-grp.is-closed { background: #ececea; } .bk-grp.is-biz { background: #efe4ff; } .bk-grp.is-warn { background: #ffe0e0; }
+.bk-grp.is-on { border-color: var(--text); }
+.bk-cscal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.bk-cscal__wd { text-align: center; font-size: 0.76rem; font-weight: 800; padding: 3px 0; background: #f5cd57; color: #333; border-radius: 6px; }
+.bk-cscal__wd.is-sun { color: #d64545; } .bk-cscal__wd.is-sat { color: #2f6fdb; }
+.bk-cscal__cell { position: relative; min-height: 52px; border: 1px solid var(--border); border-radius: 8px; padding: 3px; background: var(--surface); display: grid; align-content: start; gap: 2px; }
+.bk-cscal__cell.is-blank { border: 0; background: none; }
+.bk-cscal__cell b { font-size: 0.8rem; }
+.bk-cscal__cell small { font-size: 0.66rem; font-weight: 800; text-align: center; border-radius: 4px; white-space: nowrap; overflow: hidden; }
+.bk-cscal__cell.is-work small { background: #eef3ff; color: #1f3f8f; } .bk-cscal__cell.is-off small { background: #e3e8ff; color: #1f3fd6; }
+.bk-cscal__cell.is-closed small { background: #ececea; color: #777; } .bk-cscal__cell.is-biz small { background: #efe4ff; color: #6b3fc4; } .bk-cscal__cell.is-warn small { background: #ffe0e0; color: #b42318; }
+.bk-cscal__cell.is-on { outline: 3px solid var(--text); outline-offset: -2px; }
+.bk-cscal__cell.is-dim { opacity: 0.38; }
+.bk-cscal__tick { position: absolute; top: 3px; right: 3px; width: 14px; height: 14px; border: 1.5px solid var(--text-muted); border-radius: 3px; font-size: 0.6rem; display: grid; place-items: center; }
+.bk-cscal__cell.is-on .bk-cscal__tick { background: var(--text); border-color: var(--text); color: var(--surface); }
+.bk-pat { margin-top: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); padding: 0 14px; }
+.bk-pat > summary { cursor: pointer; padding: 10px 0; font-weight: 800; }
+.bk-pat > summary small { font-weight: 600; color: var(--text-muted); }
+.bk-pat__table { width: 100%; border-collapse: collapse; font-size: 0.86rem; margin-bottom: 8px; }
+.bk-pat__table th, .bk-pat__table td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--border); }
+.bk-pat__add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.bk-pat__add .field__input { width: auto; min-width: 0; flex: 1 1 110px; }
+.bk-pat__add .bk-pat__short { flex: 0 1 70px; } .bk-pat__add .bk-pat__time { flex: 0 1 120px; }
+.bk-pat__pastebox { display: grid; gap: 6px; margin-bottom: 12px; }
+@media (max-width: 760px) {
+  .bk-cs__body { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 400px) {
+  .bk-modes .segment__btn { min-width: 0; padding-left: 4px; padding-right: 4px; font-size: 0.74rem; }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .bk-grid th { background: #3a3424; color: #eee; }
+  :root:not([data-theme="light"]) .bk-cscal__wd { background: #5a4a17; color: #eee; }
+  :root:not([data-theme="light"]) .bk-grp, :root:not([data-theme="light"]) .bk-pick { color: #16181d; }
+}

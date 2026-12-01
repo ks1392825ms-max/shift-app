@@ -4,7 +4,7 @@
   const K = window.ShiftApp;
   const U = K.utils;
 
-  const SCREEN_TITLES = { roster: 'シフト表', day: '1日の詳細', monthTimeline: '月のタイムライン', staff: 'スタッフ別', summary: '集計', settings: '設定', requests: '申請', login: '共有モード', request: '希望休・有給の申請', manager: '幹部の画面', kiosk: '勤怠', attendance: '勤怠', kioskview: 'タブレット', booking: '予約サイトへの入力' };
+  const SCREEN_TITLES = { roster: 'シフト表', day: '1日の詳細', monthTimeline: '月のタイムライン', staff: 'スタッフ別', summary: '集計', settings: '設定', requests: '申請', login: '共有モード', request: '希望休・有給の申請', manager: '幹部の画面', kiosk: '勤怠', attendance: '勤怠', kioskview: 'タブレット', booking: 'シフト転記アシスタント' };
 
   // 下のタブで、どのタブを選択中にするか（1日の詳細はシフト表の中の画面）
   const TAB_OF = { roster: 'roster', day: 'roster', monthTimeline: 'roster', staff: 'staff', summary: 'summary', settings: 'settings', requests: 'requests', attendance: 'attendance', kioskview: 'kioskview', booking: 'roster', login: null, request: null, manager: null, kiosk: null };

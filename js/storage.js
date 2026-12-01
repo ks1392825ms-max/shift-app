@@ -35,6 +35,7 @@
     'stores', 'staff', 'shiftPatterns', 'shifts', 'businessTimes', 'businessTimeSkips',
     'staffingRules', 'dayOverrides', 'holidays', 'requests', 'staffAccounts', 'publications', 'managers',
     'bookingChecks', // 11/20〜 予約サイトへの入力のチェック（管理者だけ）
+    'bookingPatterns', // 12/1〜 v63 予約サイトの勤務パターン（名前・短縮名・時間。転記アシスタントで、時間が同じものを出す。管理者だけ）
   ];
   // 職種（St／As のどちらで数えるかは U.POSITION_ROLE）と雇用形態
   const POSITIONS = ['stylist', 'junior_stylist', 'junior_assistant', 'assistant'];
@@ -1157,6 +1158,51 @@
     if (!active(data.bookingChecks).some((x) => x.id === id)) return;
     commit((d) => {
       const cur = d.bookingChecks.find((x) => x.id === id);
+      cur.deleted = true;
+      cur.updatedAt = U.nowIso();
+    });
+  }
+
+  // ---- 予約サイトの勤務パターン（12/1〜 v63 シフト転記アシスタント） ----
+  // 1件＝店舗・予約サイト（'hpb'＝SALON BOARD／'coming'＝coming-soon）の勤務パターン1つ
+  //   { id, storeId, site, name（プルダウンの名前 例：佐2）, short（SALON BOARD の表の短縮名 例：佐。coming-soon は空）, start, end（"09:30"） }
+  const MAX_BOOKING_PATTERNS = 60;
+  const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+  function normTime(t) {
+    const m = String(t || '').trim().match(/^(\d{1,2}):?(\d{2})$/);
+    if (!m) return '';
+    const v = `${m[1].padStart(2, '0')}:${m[2]}`;
+    return TIME_RE.test(v) ? v : '';
+  }
+  function getBookingPatterns({ storeId, site } = {}) {
+    return active(data.bookingPatterns)
+      .filter((p) => (!storeId || p.storeId === storeId) && (!site || p.site === site))
+      .sort((a, b) => (a.start + a.end).localeCompare(b.start + b.end) || String(a.name).localeCompare(String(b.name)))
+      .map(copy);
+  }
+  function addBookingPattern({ storeId, site, name, short = '', start, end }) {
+    if (!active(data.stores).some((s) => s.id === storeId)) throw new Error('店舗が見つかりませんでした。');
+    if (!BOOKING_SITES.includes(site)) throw new Error('予約サイトの種類が正しくありません。');
+    const nm = String(name || '').trim().slice(0, 30);
+    if (!nm) throw new Error('勤務パターンの名前を入れてください。');
+    const st = normTime(start);
+    const en = normTime(end);
+    if (!st || !en) throw new Error('開始と終了の時間を「09:30」の形で入れてください。');
+    if (st >= en) throw new Error('終了は開始より後の時間にしてください。');
+    const list = active(data.bookingPatterns).filter((p) => p.storeId === storeId && p.site === site);
+    if (list.length >= MAX_BOOKING_PATTERNS) throw new Error(`勤務パターンは${MAX_BOOKING_PATTERNS}個までです。`);
+    if (list.some((p) => p.name === nm)) throw new Error(`「${nm}」はもう登録されています。`);
+    const now = U.nowIso();
+    const record = { id: `bp_${U.uuid()}`, storeId, site, name: nm, short: String(short || '').trim().slice(0, 6), start: st, end: en, createdAt: now, updatedAt: now, deleted: false };
+    commit((d) => {
+      d.bookingPatterns.push(record);
+    });
+    return copy(record);
+  }
+  function deleteBookingPattern(id) {
+    if (!active(data.bookingPatterns).some((p) => p.id === id)) return;
+    commit((d) => {
+      const cur = d.bookingPatterns.find((p) => p.id === id);
       cur.deleted = true;
       cur.updatedAt = U.nowIso();
     });
@@ -2387,6 +2433,9 @@
     getManagers,
     BOOKING_SITES,
     getBookingChecks,
+    getBookingPatterns,
+    addBookingPattern,
+    deleteBookingPattern,
     setBookingCheck,
     clearBookingCheck,
     saveManager,
