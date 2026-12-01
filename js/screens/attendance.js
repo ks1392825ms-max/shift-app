@@ -306,6 +306,7 @@
     const viewOnly = ctx.canEditStore && !ctx.canEditStore(st.storeId);
     const top = C.topCard({
       stores: ctx.stores,
+      storeSub: '店舗', // 担当していない「見るだけ」の店舗も入るため
       storeId: st.storeId,
       onStore: (id) => { st.storeId = id; st.calDate = null; st.editing = null; K.app.rerender(); },
       due,

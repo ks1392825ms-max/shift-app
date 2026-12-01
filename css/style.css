@@ -6034,6 +6034,12 @@ body[data-role="staff"] .login-role::before {
 
 /* スマホ：2段にそろえる（1段目：チェックと ⋯、2段目：AIで作成とシフトを確定を半分ずつ） */
 @media (max-width: 600px) {
+  /* 12/1〜 v62 確定済みの月（ボタンが1段だけ）でも、横いっぱいに広げる（「⋯」を右端に置き、メニューが画面の左へはみ出さない） */
+  .roster-toolbar__actions.tb {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
   .tb .check-btn {
     padding: 8px 12px;
     font-size: 0.88rem;
@@ -9206,6 +9212,10 @@ body.is-gate .bottom-nav.mgr-nav {
 .mgr-nav__badge ~ .notify-dot {
   display: none;
 }
+/* 12/1〜 v62 管理者の「申請」のタブ：判断待ちの数（赤い数字） */
+.bottom-nav__btn[data-screen="requests"] {
+  position: relative;
+}
 
 /* シート */
 .notify-sheet {
@@ -9654,6 +9664,17 @@ body.is-gate .bottom-nav.mgr-nav {
   display: block;
   font-size: 16px;
   line-height: 1.3;
+}
+/* 12/1〜 v62 期限の「20時まで」は途中で切らない（狭い幅では「12月31日（木）」の次の行に） */
+.mgr-top__due-time, .mgr-top__due-day { display: inline-block; white-space: nowrap; }
+@media (max-width: 360px) {
+  .mgr-top__due-text strong { font-size: 14px; }
+}
+.mgr-top__due-text { min-width: 0; }
+/* 12/1〜 v62 幹部の勤怠のタブ（4つ）：文字を折らない */
+.att-subs .segment__btn { white-space: nowrap; }
+@media (max-width: 360px) {
+  .att-subs .segment__btn { padding-left: 4px; padding-right: 4px; font-size: 0.8rem; }
 }
 .mgr-top__left {
   flex: none;

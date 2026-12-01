@@ -479,6 +479,7 @@
         cloud.unsubscribeRequests = cloud.backend.subscribeRequests(
           (d) => {
             K.requests.setAdminData(d);
+            todoBadge(); // 12/1〜 v62 スタッフの申請（判断待ち）の数：下の「申請」のタブとアイコンの数字
             if (K.notify) K.notify.autoRemind(d.settings); // 11/30〜 締め切りの自動のお知らせ（設定した日だけ・1日1回）
             renderWhenIdle();
           },
@@ -491,6 +492,23 @@
     }
     K.storage.receiveCloudData(cloudData);
     renderWhenIdle();
+  }
+
+  // 12/1〜 v62 管理者：判断待ちの申請の数を、下の「申請」のタブ（赤い数字）とホーム画面のアイコンの数字に出す
+  function todoBadge() {
+    const n = K.requests.adminTodoCount ? K.requests.adminTodoCount() : 0;
+    if (K.notify && K.notify.setTodoCount) K.notify.setTodoCount(n);
+    const tab = document.querySelector('.bottom-nav__btn[data-screen="requests"]');
+    if (!tab) return;
+    let b = tab.querySelector(':scope > .mgr-nav__badge');
+    if (n && !b) {
+      b = U.el('span', { class: 'mgr-nav__badge todo-badge' });
+      tab.append(b);
+    } else if (!n && b) b.remove();
+    if (b) {
+      b.textContent = n >= 99 ? '99+' : String(n);
+      b.setAttribute('aria-label', `判断待ち${n}件`);
+    }
   }
 
   // 入力シートなどを開いている途中で画面が作り直されないよう、閉じるまで待ってから反映する

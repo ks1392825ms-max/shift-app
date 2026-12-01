@@ -492,6 +492,13 @@
     };
   }
 
+  // 12/1〜 v62 管理者の対応待ち（全店舗・今月から先の月）：判断待ちの希望休・有給・変更申請の数
+  function adminTodoCount(today = U.todayStr()) {
+    const month = today.slice(0, 7);
+    const pend = (list) => list.filter((x) => x.status === 'pending' && (!x.month || x.month >= month)).length;
+    return pend(admin.wishRequests) + pend(admin.paidRequests) + pend(admin.changeRequests);
+  }
+
   // 判断の履歴（新しい順）
   function adminLogs({ month, storeId } = {}) {
     return admin.logs.filter((l) => (!month || l.month === month) && (!storeId || l.storeId === storeId)).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
@@ -630,6 +637,7 @@
     adminChanges,
     reflectChange,
     setAdminData,
+    adminTodoCount,
     clearAdminData,
     adminWishes,
     adminWishDates,

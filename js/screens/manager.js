@@ -209,6 +209,7 @@
   function nav() {
     const pend = (list) => (list || []).filter((r) => r.status === 'pending').length;
     const n = pend(view.data.paidRequests) + pend(view.data.changeRequests);
+    if (K.notify && K.notify.setTodoCount) K.notify.setTodoCount(n); // 12/1〜 v62 判断待ちの数を、アイコンの数字にも
     return el(
       'nav',
       { class: 'bottom-nav mgr-nav', 'aria-label': '幹部の画面の切り替え' },

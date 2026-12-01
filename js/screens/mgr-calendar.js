@@ -10,11 +10,11 @@
   const el = U.el;
 
   // 上のカード
-  //   stores：[{ id, name }]（2つ以上なら切り替えの一覧）・storeId・onStore(id)
+  //   stores：[{ id, name }]（2つ以上なら切り替えの一覧）・storeId・onStore(id)・storeSub（店舗名の下の字。ふだんは「担当店舗」）
   //   due：{ label: '有給の判断の期限', date: '11月30日（月）まで', left: 2 } か null
   //   counters：[{ key: 'pend', label: '申請中', value: 3 }]・filter（選んでいる key）・onFilter(key)
   //   extra：カードのいちばん下に足すもの（未提出の人など）
-  function topCard({ stores, storeId, onStore, due, counters, filter, onFilter, extra }) {
+  function topCard({ stores, storeId, onStore, due, counters, filter, onFilter, extra, storeSub = '担当店舗' }) {
     const store = stores.find((s) => s.id === storeId) || stores[0] || {};
     const head =
       stores.length > 1
@@ -26,14 +26,14 @@
               { class: 'mgr-top__select', 'aria-label': '店舗を選ぶ', onchange: (ev) => onStore(ev.currentTarget.value) },
               stores.map((s) => el('option', { value: s.id, selected: s.id === store.id }, s.name))
             ),
-            el('span', { class: 'mgr-top__sub' }, `担当店舗（${stores.length}店舗）`)
+            el('span', { class: 'mgr-top__sub' }, `${storeSub}（${stores.length}店舗）`)
           )
-        : el('div', { class: 'mgr-top__store' }, el('span', { class: 'mgr-top__name' }, store.name || ''), el('span', { class: 'mgr-top__sub' }, '担当店舗'));
+        : el('div', { class: 'mgr-top__store' }, el('span', { class: 'mgr-top__name' }, store.name || ''), el('span', { class: 'mgr-top__sub' }, storeSub));
     const dueRow = due
       ? el(
           'div',
           { class: `mgr-top__due${due.left <= 1 ? ' is-urgent' : due.left > 7 ? ' is-calm' : ''}` },
-          el('div', { class: 'mgr-top__due-text' }, el('span', { class: 'mgr-top__due-label' }, due.label), el('strong', null, due.date)),
+          el('div', { class: 'mgr-top__due-text' }, el('span', { class: 'mgr-top__due-label' }, due.label), el('strong', null, ...dueParts(due.date))),
           el('div', { class: 'mgr-top__left' }, el('span', null, '期限まで'), el('b', null, due.left === 0 ? '本日' : `あと${due.left}日`))
         )
       : null;
@@ -56,6 +56,13 @@
       )
     );
     return el('section', { class: 'mgr-top' }, head, dueRow, nums, extra || null);
+  }
+
+  // 「12月31日（木）20時まで」→「12月31日（木）」と「20時まで」（後ろは途中で切らない）
+  function dueParts(text) {
+    const i = text.indexOf('）');
+    if (i < 0 || i === text.length - 1 || text.slice(i + 1) === 'まで') return [text];
+    return [el('span', { class: 'mgr-top__due-day' }, text.slice(0, i + 1)), el('span', { class: 'mgr-top__due-time' }, text.slice(i + 1))];
   }
 
   // 月のカレンダー

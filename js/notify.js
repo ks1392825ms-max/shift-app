@@ -120,11 +120,24 @@
   }
 
   // ホーム画面のアイコンの数字（対応している端末で、通知が許可されているときだけ。できなくてもアプリの中の数字は出る）
+  // 12/1〜 v62 対応待ちの数（管理者：判断待ちの希望休・有給・変更申請／幹部：判断待ちの有給・変更申請）
+  //   スタッフが申請すると、管理者・幹部のアプリに届くデータから数える（ルールの変更・保存するデータはなし）。アイコンの数字に足す
+  let todo = 0;
+  function setTodoCount(n) {
+    const v = Math.max(0, Number(n) || 0);
+    if (v === todo) return;
+    todo = v;
+    updateAppBadge();
+  }
+  function todoCount() {
+    return todo;
+  }
+
   function updateAppBadge() {
     try {
       if (typeof navigator === 'undefined' || !('setAppBadge' in navigator)) return;
       if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
-      const n = unreadCount();
+      const n = unreadCount() + todo;
       const p = n ? navigator.setAppBadge(n) : navigator.clearAppBadge();
       if (p && p.catch) p.catch(() => {});
     } catch (err) {
@@ -638,6 +651,8 @@
     list,
     unread,
     unreadCount,
+    setTodoCount,
+    todoCount,
     badgeText,
     iconBadgeState,
     enableIconBadge,

@@ -1400,7 +1400,7 @@
 
     container.append(toolbar(month, store));
     const pub = K.storage.getPublication(storeId, month);
-    if (pub) container.append(publishBanner(pub));
+    // 12/1〜 v62「確定済み・確定を取り消す」は、表の下（いちばん下）へ（ユーザー）
 
     if (view.staff.length === 0) {
       container.append(
@@ -1487,6 +1487,7 @@
         '　日付をタップすると1日の詳細'
       )
     );
+    if (pub) container.append(publishBanner(pub)); // append に null を渡すと「null」の字が出るので、確定済みのときだけ
   }
 
   K.screens = K.screens || {};
