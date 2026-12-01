@@ -37,7 +37,7 @@
         const day = s.kind === 'work' ? K.calc.staffDay(m, s, date) : null;
         const plans = day ? day.business.filter((b) => !b.skipped).map((b) => `社 ${shortRange(b)} ${K.calc.businessWhat(b)}`) : [];
         // その日だけ勤務時間を変えた日は、パターンの名前ではなく時間（例：10-19）
-        return { kind: s.kind, text: p ? (p.custom ? `${shortTime(U.toMinutes(p.start))}-${shortTime(U.toMinutes(p.end))}` : p.label) : '?', color: p ? p.color : '#64748b', plans };
+        return { kind: s.kind, text: p ? (p.custom ? `${shortTime(U.toMinutes(p.start))}-${shortTime(U.toMinutes(p.end))}` : p.label) : '?', color: p ? K.utils.patternColor(p) : '#64748b', plans };
       });
       return { date, closed, holiday: K.holidays.holidayName(date), weekday: K.calc.weekdayOf(date), cells, counts: K.calc.dailyCounts(staff, map, date) };
     });

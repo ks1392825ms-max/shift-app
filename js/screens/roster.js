@@ -65,14 +65,14 @@
           cls: `cell--${shift.kind} is-custom-time`,
           text: K.businessUI.shortRange({ start: U.toMinutes(p.start), end: U.toMinutes(p.end) }),
           label: `${KIND_LABELS[shift.kind]} ${p.label}（この日だけ ${time}）`,
-          color: p.color,
+          color: U.patternColor(p),
         };
       }
       return {
         cls: `cell--${shift.kind}`,
         text: isBusiness ? [el('span', { class: 'cell__tag' }, '社'), p ? p.label : '?'] : p ? p.label : '?',
         label: `${KIND_LABELS[shift.kind]} ${p ? `${p.label}（${time}）` : ''}`,
-        color: p ? p.color : null,
+        color: p ? U.patternColor(p) : null,
       };
     }
     return { cls: `cell--${shift.kind}`, text: KIND_TEXT[shift.kind], label: KIND_LABELS[shift.kind] };
@@ -99,7 +99,8 @@
         { class: 'cell__plan', 'aria-hidden': 'true' },
         el('span', { class: 'cell__plan-tag' }, '社'),
         el('span', { class: 'cell__plan-time' }, K.businessUI.shortRange(first)),
-        el('span', { class: 'cell__plan-what' }, K.calc.businessWhat(first)),
+        // 12/2〜 「その他」は詳細だけ（例「その他（デジ）」→「デジ」）。全部の内容は読み上げ・マスを押した画面で
+        el('span', { class: 'cell__plan-what' }, first.category === 'other' && first.detail ? first.detail : K.calc.businessWhat(first)),
         plans.length > 1 ? el('span', { class: 'cell__plan-more' }, `＋${plans.length - 1}`) : null
       );
     }
@@ -400,7 +401,7 @@
                 sub: `${U.formatTime(p.start)}〜${U.formatTime(p.end)}`,
                 kind,
                 patternId: p.id,
-                color: p.color,
+                color: U.patternColor(p),
               })
             )
           )
@@ -1462,7 +1463,8 @@
       footer()
     );
 
-    const wrap = el('div', { class: 'roster-wrap' }, view.table);
+    // 月全体のときは、作った時から is-fit を付ける（付く前に「ふつうの大きさ」の列の幅で並び、表の中の位置がずれないように）
+    const wrap = el('div', { class: `roster-wrap${isFit() ? ' is-fit' : ''}` }, view.table);
     if (isFit()) startFit(wrap);
     container.append(
       fitBar(),

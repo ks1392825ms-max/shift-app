@@ -14,6 +14,7 @@
     ['checks', 'チェック'],
     ['attendance', '勤怠'],
     ['data', 'データ'],
+    ['display', '表示'],
   ];
 
   let tab = 'stores';

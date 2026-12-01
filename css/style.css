@@ -1234,6 +1234,45 @@ body.is-column-dragging * {
   cursor: pointer;
 }
 
+/* 12/2〜 シフト表のマスの字を少し小さく・真ん中に（長いパターン名でも列が広がりすぎないように） */
+.roster .cell {
+  font-size: 0.7rem;
+  text-align: center;
+}
+
+/* マスを均一に：ふつうの大きさのときは、社用のある日も同じ高さ（2段がちょうど入る） */
+/* （月全体を1画面のときは、高さを変えない。広げたときの大きさ・位置の計算を今までどおりにするため） */
+.roster-wrap:not(.is-fit) .roster .cell {
+  height: 40px;
+}
+
+.roster-wrap:not(.is-fit) .roster .cell.has-plans {
+  height: 40px;
+  min-height: 0;
+  justify-content: center;
+}
+
+/* 右上の「休憩・社用時間あり」の点と、上の段の字が重ならないように */
+.roster .cell.has-plans .cell__main {
+  padding: 0 7px 2px;
+}
+
+/* ふつうの大きさのときは、スタッフの列を同じ幅に（もっと長いパターン名の列だけ広がる） */
+.roster-wrap:not(.is-fit) .roster td.roster__cell,
+.roster-wrap:not(.is-fit) .roster thead th.roster__staff {
+  width: 8.2rem;
+  min-width: 8.2rem;
+}
+
+/* スマホは列を広げない（広げると、右のほうのマスを入力したあと表が横に動くため）。今までどおり中身の幅 */
+@media (max-width: 480px) {
+  .roster-wrap:not(.is-fit) .roster td.roster__cell,
+  .roster-wrap:not(.is-fit) .roster thead th.roster__staff {
+    width: auto;
+    min-width: 0;
+  }
+}
+
 .cell--work {
   background: color-mix(in srgb, var(--pattern-color) 14%, var(--surface));
   box-shadow: inset 3px 0 0 var(--pattern-color);
@@ -5772,65 +5811,88 @@ body[data-role="staff"] .login-role::before {
 /* シフト表のマス：勤務の下に「社 13-15 外部講習」。勤務の色とは別の、濃い斜線の印で区別する */
 .cell.has-plans {
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   height: auto;
   min-height: 32px;
-  padding: 2px 2px 3px;
-  line-height: 1.15;
+  padding: 3px 3px 4px;
+  line-height: 1.2;
 }
 
+/* 上の段：勤務（社用のある日だけ、下の段との間に点線） */
 .cell__main {
   display: block;
+  width: 100%;
   max-width: 100%;
+  padding-bottom: 2px;
+  border-bottom: 1px dashed color-mix(in srgb, var(--text) 25%, transparent);
   overflow: hidden;
+  text-align: center;
   text-overflow: ellipsis;
 }
 
+/* 下の段：社用（12/2〜 色つきの帯で、真ん中に「時間 内容」） */
 .cell__plan {
   display: flex;
   align-items: center;
-  gap: 2px;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
   max-width: 100%;
-  padding: 1px 3px 1px 1px;
+  padding: 1px 4px;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--text) 10%, var(--surface));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 45%, var(--surface));
+  background: var(--plan-bg);
+  box-shadow: inset 3px 0 0 var(--plan-line);
+  color: var(--plan-text);
   font-size: 0.62rem;
   font-weight: 700;
   overflow: hidden;
 }
 
+.cell__plan {
+  --plan-bg: #fff1c2;
+  --plan-line: #b7791f;
+  --plan-text: #7a4b00;
+}
+
+@media (prefers-color-scheme: dark) {
+  .cell__plan {
+    --plan-bg: #4a3a0c;
+    --plan-line: #e0a93b;
+    --plan-text: #ffd36b;
+  }
+}
+
 .cell__plan-tag {
   flex: none;
-  padding: 0 2px;
+  padding: 0 3px;
   border-radius: 3px;
-  background: repeating-linear-gradient(135deg, var(--text), var(--text) 2px, color-mix(in srgb, var(--text) 70%, var(--surface)) 2px, color-mix(in srgb, var(--text) 70%, var(--surface)) 4px);
-  color: var(--bg);
-  font-size: 0.55rem;
-  line-height: 1.35;
+  background: var(--plan-line);
+  color: #fff;
+  font-size: 0.58rem;
+  line-height: 1.4;
 }
 
 .cell__plan-time {
   flex: none;
 }
 
-/* 内容は幅のある画面だけ（狭い画面は時刻だけ。全部の内容はマスを押すと見られる） */
 .cell__plan-what {
-  display: none;
   min-width: 0;
   overflow: hidden;
   font-weight: 600;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cell__plan-more {
   flex: none;
-  color: var(--text-muted);
+  opacity: 0.75;
 }
 
-@media (min-width: 900px) {
+/* 狭い画面は時刻だけ（全部の内容はマスを押すと見られる） */
+@media (max-width: 480px) {
   .cell__plan-what {
-    display: block;
+    display: none;
   }
 }
 
@@ -9975,4 +10037,29 @@ body.is-gate .bottom-nav.mgr-nav {
   :root:not([data-theme="light"]) .bk-grid th { background: #3a3424; color: #eee; }
   :root:not([data-theme="light"]) .bk-cscal__wd { background: #5a4a17; color: #eee; }
   :root:not([data-theme="light"]) .bk-grp, :root:not([data-theme="light"]) .bk-pick { color: #16181d; }
+}
+
+/* ==== 設定 > 表示（12/2〜）：勤務の色を時刻で決めるときの見本 ==== */
+.display-rules {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.display-rule {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.display-rule__chip {
+  flex: none;
+  width: 34px;
+  height: 18px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--pattern-color) 14%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--pattern-color);
 }

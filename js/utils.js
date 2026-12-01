@@ -166,7 +166,54 @@
     );
   }
 
+  // ---- 勤務の色の決め方（12/2〜・この端末だけ）：勤務パターンの色／出勤する時刻で自動 ----
+  // 自動のとき：6時間未満＝緑、それ以外は出勤する時刻で 〜8時台＝オレンジ・9時台＝水色・10時以降＝紫（色は勤務パターンの色の候補と同じ）
+  const COLOR_MODE_KEY = 'shift-color-mode';
+  const TIME_COLOR_RULES = [
+    { label: '6時間未満の短い勤務', color: '#22c55e' },
+    { label: '8時台までに出勤', color: '#f97316' },
+    { label: '9時台に出勤', color: '#0ea5e9' },
+    { label: '10時以降に出勤', color: '#8b5cf6' },
+  ];
+  let colorMode = null;
+
+  function patternColorMode() {
+    if (colorMode) return colorMode;
+    try {
+      colorMode = localStorage.getItem(COLOR_MODE_KEY) === 'time' ? 'time' : 'pattern';
+    } catch (e) {
+      colorMode = 'pattern';
+    }
+    return colorMode;
+  }
+
+  function setPatternColorMode(mode) {
+    colorMode = mode === 'time' ? 'time' : 'pattern';
+    try {
+      localStorage.setItem(COLOR_MODE_KEY, colorMode);
+    } catch (e) {
+      /* 覚えられなくても、今の表示は切り替える */
+    }
+  }
+
+  // 画面に出す勤務の色（p は勤務パターン。その日だけの時間 custom も start・end を持つ）
+  function patternColor(p) {
+    if (!p) return null;
+    if (patternColorMode() !== 'time' || !isValidTime(p.start, 1) || !isValidTime(p.end, 1)) return p.color;
+    const start = toMinutes(p.start);
+    let end = toMinutes(p.end);
+    if (end <= start) end += 24 * 60;
+    if (end - start < 6 * 60) return TIME_COLOR_RULES[0].color;
+    if (start < 9 * 60) return TIME_COLOR_RULES[1].color;
+    if (start < 10 * 60) return TIME_COLOR_RULES[2].color;
+    return TIME_COLOR_RULES[3].color;
+  }
+
   K.utils = {
+    TIME_COLOR_RULES,
+    patternColorMode,
+    setPatternColorMode,
+    patternColor,
     WEEKDAYS,
     ROLE_LABELS,
     ROLE_SHORT,

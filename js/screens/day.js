@@ -191,7 +191,7 @@
 
     const rows = days.map((d) => {
       const isWork = d.kind === 'work';
-      const color = d.pattern.color;
+      const color = K.utils.patternColor(d.pattern);
       const segs = [];
       if (isWork) {
         const work = segment(`tl-seg--work${editable ? ' is-draggable' : ''}${d.pattern.custom ? ' is-custom-time' : ''}`, d, from, span, `勤務 ${rangeLabel(d)}${d.pattern.custom ? '（この日だけの時間）' : ''}`, { '--pattern-color': color });

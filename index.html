@@ -19,6 +19,8 @@
   <meta name="apple-mobile-web-app-title" content="シフト">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="stylesheet" href="css/style.css">
+  <!-- 表示の明るさ（12/2〜）：CSS のすぐ後・defer なしで読む（最初の表示から切り替える） -->
+  <script src="js/theme.js"></script>
 </head>
 <body>
   <!-- 起動のアニメーション（11/13〜）：ここで読む（defer なし）と、最初の表示から出せる -->
@@ -105,6 +107,7 @@
   <script src="js/screens/settings-checks.js" defer></script>
   <script src="js/screens/settings-attendance.js" defer></script>
   <script src="js/screens/settings-data.js" defer></script>
+  <script src="js/screens/settings-display.js" defer></script>
   <script src="js/screens/settings.js" defer></script>
   <script src="js/screens/login.js" defer></script>
   <script src="js/screens/day-list.js" defer></script>

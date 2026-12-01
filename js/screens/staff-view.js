@@ -68,7 +68,7 @@
       cls = r.shift.kind;
       main = el(
         'span',
-        { class: `cell cell--${r.shift.kind} staff-day__cell`, style: p ? { '--pattern-color': p.color } : null, title: p ? p.label : null },
+        { class: `cell cell--${r.shift.kind} staff-day__cell`, style: p ? { '--pattern-color': K.utils.patternColor(p) } : null, title: p ? p.label : null },
         r.shift.kind === 'business' ? el('span', { class: 'cell__tag' }, '社') : null,
         // 長い名前は2行まで折り返し、入らない分は「…」にする（枠の外に出さない。全体は title で見られる）
         el('span', { class: 'staff-day__label' }, p ? p.label : '?')
