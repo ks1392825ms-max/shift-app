@@ -654,15 +654,50 @@
     const { fsMod, db } = await load();
     const month = date.slice(0, 7);
     const punchesOf = (d) => fsMod.getDocs(fsMod.query(fsMod.collection(db, 'punches'), fsMod.where('storeId', '==', storeId), fsMod.where('date', '==', d)));
-    const [store, roster, directory, punchSnap, prevSnap] = await Promise.all([
+    // 12/2〜 v65 直した時刻（punchEdits）も読む。ルールがまだ前の版で読めないときは、打刻だけで出す（今までどおり）
+    const dates = prevDate ? [prevDate, date] : [date];
+    const editsOf = () =>
+      Promise.all(dates.map((d) => fsMod.getDocs(fsMod.query(fsMod.collection(db, 'punchEdits'), fsMod.where('storeId', '==', storeId), fsMod.where('date', '==', d)))))
+        .then((snaps) => snaps.flatMap((snap) => snap.docs.map((x) => x.data())))
+        .catch(() => []);
+    const [store, roster, directory, punchSnap, prevSnap, edits] = await Promise.all([
       getData('stores', storeId),
       getData('publishedRosters', `${storeId}_${month}`).catch((err) => (err && err.code === 'permission-denied' ? null : Promise.reject(err))),
       getData('kioskDirectory', storeId).catch(() => null),
       punchesOf(date),
       prevDate ? punchesOf(prevDate) : Promise.resolve(null),
+      editsOf(),
     ]);
     const docs = [...(prevSnap ? prevSnap.docs : []), ...punchSnap.docs];
-    return { store: store ? { ...store, id: storeId } : null, roster, directory, punches: docs.map((d) => ({ id: d.id, ...d.data() })) };
+    return { store: store ? { ...store, id: storeId } : null, roster, directory, punches: docs.map((d) => ({ id: d.id, ...d.data() })), edits };
+  }
+
+  // 12/2〜 v65 iPad：打刻と直した時刻を「変わったときだけ」受け取る（1分ごとに全部読み直すと、無料の1日の上限をこえるため）
+  // 最初に今ある分を読み、そのあとは変わった分だけ読む。onData({ punches, edits })。戻り値で止める
+  // 直した時刻が読めないとき（ルールがまだ前の版）は、直した時刻なしで続ける。打刻が読めないときは onError
+  function watchKioskPunches(storeId, dates, onData, onError) {
+    let dead = false;
+    const stops = [];
+    const punches = {};
+    const edits = {};
+    const emit = () => {
+      if (dead || dates.some((d) => !punches[d] || !edits[d])) return; // 全部そろってから
+      onData({ punches: dates.flatMap((d) => punches[d]), edits: dates.flatMap((d) => edits[d]) });
+    };
+    load()
+      .then(({ fsMod, db }) => {
+        if (dead) return;
+        const q = (col, d) => fsMod.query(fsMod.collection(db, col), fsMod.where('storeId', '==', storeId), fsMod.where('date', '==', d));
+        for (const d of dates) {
+          stops.push(fsMod.onSnapshot(q('punches', d), (snap) => { punches[d] = snap.docs.map((x) => ({ id: x.id, ...x.data() })); emit(); }, (err) => !dead && onError && onError(err)));
+          stops.push(fsMod.onSnapshot(q('punchEdits', d), (snap) => { edits[d] = snap.docs.map((x) => x.data()); emit(); }, () => { edits[d] = []; emit(); }));
+        }
+      })
+      .catch((err) => !dead && onError && onError(err));
+    return () => {
+      dead = true;
+      for (const stop of stops) stop();
+    };
   }
 
   // 打刻：打刻の記録と、番号の確かめ用の記録を1回の書き込みで（番号が違えば、ルールが両方とも断る）
@@ -1143,6 +1178,7 @@
     reflectChangeRequest,
     checkKiosk,
     loadKioskData,
+    watchKioskPunches,
     addPunch,
     verifyPassword,
     setAttendancePin,

@@ -514,7 +514,10 @@
   // 入力シートなどを開いている途中で画面が作り直されないよう、閉じるまで待ってから反映する
   function renderWhenIdle() {
     clearTimeout(cloud.renderTimer);
-    if (document.querySelector('.sheet-layer')) {
+    // 12/2〜 v65 勤怠の時刻を直している間・入力欄を使っている間も待つ（作り直すと、入力中の欄が外れて画面が上に戻るため）
+    const active = document.activeElement;
+    const typing = active && active.closest && active.closest('#screen') && active.matches('input, select, textarea');
+    if (document.querySelector('.sheet-layer') || document.querySelector('#screen .att-edit') || typing) {
       cloud.renderTimer = setTimeout(renderWhenIdle, 800);
       return;
     }

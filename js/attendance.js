@@ -139,6 +139,35 @@
   }
   const atOf = (p) => (Number.isFinite(p.atMs) ? p.atMs : Date.parse(p.at));
 
+  // 12/2〜 v65 iPad：直した時刻（punchEdits）を、打刻の形にして入れ替える（今の状態・「出勤中 9:00〜」を直した内容で出すため）
+  // 直した日の打刻のうち、直したより前の分は使わない（直した内容に入っている）。直したあとの分は、そのまま続ける（dayOf と同じ考え）
+  function applyEdits(punches, edits) {
+    const list = punches || [];
+    if (!edits || !edits.length) return list;
+    const editOf = new Map(edits.filter((e) => e && e.staffId && e.date).map((e) => [`${e.staffId}|${e.date}`, e]));
+    const out = list.filter((p) => {
+      const e = editOf.get(`${p.staffId}|${p.date}`);
+      return !e || atOf(p) > (Date.parse(e.at) || 0);
+    });
+    for (const e of editOf.values()) {
+      const editedAt = Date.parse(e.at) || 0;
+      const add = (type, hhmm) => {
+        const m = toMinX(hhmm);
+        if (m == null) return;
+        // 直した時刻が、直した時より後（まだ来ていない時刻）でも、直したあとの打刻より前に並べる
+        const ms = Math.min(Date.parse(`${e.date}T00:00:00+09:00`) + m * 60000, editedAt);
+        out.push({ staffId: e.staffId, storeId: e.storeId, date: e.date, month: e.date.slice(0, 7), type, at: new Date(ms).toISOString(), atMs: ms, source: 'edit' });
+      };
+      add('in', e.in);
+      for (const b of e.breaks || []) {
+        add('bs', b && b.s);
+        add('be', b && b.e);
+      }
+      add('out', e.out);
+    }
+    return out;
+  }
+
   // 打刻を「勤務した日」に分ける：{ 'スタッフID|日付' → [打刻] }
   // 出勤中（退勤していない）の人の、次の日の5時までの打刻は、出勤した日に入れる
   function assignPunches(punches) {
@@ -191,16 +220,21 @@
     let edited = false;
     let dup = false;
     const pairs = (list) => (Array.isArray(list) ? list : []).filter((b) => b && b.s && b.e).map((b) => ({ s: b.s, e: b.e }));
+    // 12/2〜 v65 直したあとに打った分（直した時刻より後の打刻）は、直した内容に続けて数える（例：朝に出勤を直す → 夕方に iPad で退勤）
+    let later = punches || [];
     if (edit) {
       inT = edit.in || '';
       outT = edit.out || '';
       breaks = pairs(edit.breaks);
       outs = pairs(edit.outs);
       edited = true;
-    } else {
-      const sorted = (punches || []).slice().sort((a, b) => atOf(a) - atOf(b));
+      const editedAt = Date.parse(edit.at) || 0;
+      later = later.filter((p) => atOf(p) > editedAt);
+    }
+    {
+      const sorted = later.slice().sort((a, b) => atOf(a) - atOf(b));
       // 同じ種類が続けて2回（iPad とスマホでほぼ同時に押したなど）：最初の分を使い、印をつける（11/14〜）
-      dup = sorted.some((p, i) => i > 0 && p.type === sorted[i - 1].type);
+      dup = !edited && sorted.some((p, i) => i > 0 && p.type === sorted[i - 1].type);
       const first = sorted.find((p) => p.type === 'in') || sorted[0];
       const base = date || (first && first.date) || '';
       const t = (p) => {
@@ -235,7 +269,7 @@
     const short = workMin != null && ((workMin > 480 && breakMin < 60) || (workMin > 360 && breakMin < 45));
     const missingOut = Boolean(inT) && !outT && Boolean(today && date && date < today);
     // スマホの例外の打刻（お店の外・位置が取れない）で、まだ認められていないもの（11/14〜）
-    const pending = !edited && (punches || []).some((p) => p && p.pending);
+    const pending = later.some((p) => p && p.pending);
     return { in: inT, out: outT, breaks, outs, openBreak, edited, breakMin, outMin, workMin, short, missingOut, dup: !edited && dup, pending };
   }
 
@@ -1015,6 +1049,7 @@
     isClosed,
     closedNotice,
     stateOf,
+    applyEdits,
     dayOf,
     isLate,
     planFromCell,

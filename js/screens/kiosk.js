@@ -10,12 +10,14 @@
   const A = () => K.attendance;
 
   const REFRESH_MS = 60 * 1000;
+  const FULL_MS = 60 * 60 * 1000; // 12/2〜 v65 店舗・確定シフト・名前の一覧を読み直す間隔（打刻は変わったときだけ受け取る）
   const MAX_TRIES = 5; // 番号を5回まちがえたら、その人は1分待つ
   const LOCK_MS = 60 * 1000;
 
   let view = null;
   let timer = null;
   let clockTimer = null;
+  let live = null; // 12/2〜 v65 打刻の受け取り：{ view, key, stop }
 
   function reset(params) {
     view = {
@@ -64,8 +66,12 @@
       // 0時〜5時は、前の日に出勤したままの人の分も読む（日をまたぐ勤務・11/12〜）
       const early = min < A().CARRY_MIN;
       const data = await backend().loadKioskData(v.storeId, date, early ? { prevDate: A().addDays(date, -1) } : {});
-      if (early) data.punches = A().currentPunches(data.punches || [], date);
+      // 12/2〜 v65 管理者・幹部が直した時刻を、打刻の代わりに使う（直したあとに打った分は続けて使う）
+      data.punches = merged(data.punches, data.edits, date, early);
       v.data = data;
+      v.early = early;
+      v.loadedAt = Date.now();
+      watch(v, date, early);
       // 天気（気象庁。読めなくても打刻には関係しない）
       if (K.weather) K.weather.today(date).then((w) => { if (view === v) { v.weather = w; if (!v.sheet && !v.busy && K.app.state.screen === v.screen) K.app.rerender(); } });
       v.date = date;
@@ -77,11 +83,49 @@
     if (view === v && !v.sheet && !v.busy && K.app.state.screen === v.screen) K.app.rerender();
   }
 
-  // 1分ごとに読み直す（ほかの iPad・直した分・日付が変わったとき）。何かを入れている途中は読み直さない
+  // 12/2〜 v65 打刻と直した時刻は「変わったときだけ」受け取る（cloud.js の watchKioskPunches）。
+  // 1分ごとに全部読み直すと、iPad 1台で1日に数万回読むことになり、無料の1日の上限（5万回）をこえたため
+  function merged(punches, edits, date, early) {
+    const list = A().applyEdits(punches || [], edits || []);
+    return early ? A().currentPunches(list, date) : list;
+  }
+  function stopLive() {
+    if (live) live.stop();
+    live = null;
+  }
+  function watch(v, date, early) {
+    const be = backend();
+    if (v.demo || !be || !be.watchKioskPunches) return;
+    const dates = early ? [A().addDays(date, -1), date] : [date];
+    const key = `${v.storeId}|${dates.join(',')}`;
+    if (live && live.view === v && live.key === key) return;
+    stopLive();
+    const mine = { view: v, key, stop: () => {} };
+    live = mine;
+    mine.stop = be.watchKioskPunches(
+      v.storeId,
+      dates,
+      ({ punches, edits }) => {
+        if (live !== mine || view !== v || !v.data) return;
+        v.data.punches = merged(punches, edits, date, early);
+        if (!v.sheet && !v.busy && K.app.state.screen === v.screen) K.app.rerender();
+      },
+      // 受け取れないとき（電波など）は止めて、今までどおり1分ごとに読み直す
+      () => live === mine && stopLive()
+    );
+  }
+
+  // 1分ごとに確かめる：受け取りが止まっている・日付が変わった・5時をまたいだ・前に全部読んでから1時間たったときだけ読み直す
+  // 何かを入れている途中は読み直さない
   function startTimers() {
     // ログアウトしたら止める
     const alive = () => view && K.app.state.screen === view.screen;
-    if (!timer) timer = setInterval(() => (alive() ? !view.sheet && !view.busy && load() : stopTimers()), REFRESH_MS);
+    const due = () => {
+      if (view.sheet || view.busy) return false;
+      const { date, min } = A().nowJst();
+      return !live || view.date !== date || view.early !== min < A().CARRY_MIN || Date.now() - (view.loadedAt || 0) >= FULL_MS;
+    };
+    if (!timer) timer = setInterval(() => (alive() ? due() && load() : stopTimers()), REFRESH_MS);
     if (!clockTimer)
       clockTimer = setInterval(() => {
         if (!alive()) return stopTimers();
@@ -91,6 +135,7 @@
   }
 
   function stopTimers() {
+    stopLive();
     clearInterval(timer);
     clearInterval(clockTimer);
     timer = null;
@@ -171,13 +216,16 @@
     if (s.code.length === 4) {
       // 番号は、打つときにルールが確かめる。ここではボタンの画面へ進む
       // 11/14〜 その前に、最新の打刻を読み直す（スマホで打った分を、すぐ反映するため）
+      // 12/2〜 v65 変わったときだけ受け取っている間は、もう最新なので読み直さない
       if (!view.demo) {
-        view.busy = true;
-        view.sheet = { kind: 'act', staff: s.staff, code: s.code, msg: '', checking: true };
-        K.app.rerender();
-        await load();
-        view.busy = false;
-        if (!view.sheet || view.sheet.staff !== s.staff) return;
+        if (!live) {
+          view.busy = true;
+          view.sheet = { kind: 'act', staff: s.staff, code: s.code, msg: '', checking: true };
+          K.app.rerender();
+          await load();
+          view.busy = false;
+          if (!view.sheet || view.sheet.staff !== s.staff) return;
+        }
         const fresh = (view.data && view.data.punches ? view.data.punches : []).filter((p) => p.staffId === s.staff.id);
         s.staff.punches = fresh;
       }

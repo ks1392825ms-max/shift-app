@@ -830,8 +830,9 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
     // 直した1日分（打刻より優先）：修正の記録と一緒にだけ。元に戻す（消す）のは管理者だけ
+    // 12/2〜 v65 iPad も、自分の店舗の今日と前の日の分だけ読む（直した時刻を、名前の一覧・打刻の画面に出すため）
     match /punchEdits/{id} {
-      allow read: if isAdmin() || isManager();
+      allow read: if isAdmin() || isManager() || (isKioskOf(resource.data.storeId) && (resource.data.date == jstToday() || resource.data.date == jstYesterday()));
       allow create, update: if editOk(id, request.resource.data);
       allow delete: if isAdmin();
     }
