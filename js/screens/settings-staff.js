@@ -1131,19 +1131,31 @@
     const month = K.requests.todayJst().slice(0, 7);
     const key = `${staff.storeId}|${month}`;
     let c = people.att.get(key);
-    if (!c) {
-      c = { loading: true, data: null, failed: false };
-      people.att.set(key, c);
+    // 12/3〜 5分たったら読み直す（打刻が増えても、アプリを開き直すまで数字が古いままだったため）。読み直す間は前の数字を出す
+    if (!c || (!c.loading && Date.now() - (c.at || 0) > ATT_REFRESH_MS)) {
+      if (!c) {
+        c = { loading: true, data: null, failed: false, at: 0 };
+        people.att.set(key, c);
+      }
+      c.loading = true;
       backend
         .loadAttendance(staff.storeId, month)
-        .then((d) => { c.data = d; })
-        .catch(() => { c.failed = true; })
-        .finally(() => { c.loading = false; if (document.querySelector('[data-managers]')) K.app.rerender(); });
+        .then((d) => { c.data = d; c.failed = false; })
+        .catch(() => { if (!c.data) c.failed = true; })
+        .finally(() => { c.loading = false; c.at = Date.now(); if (document.querySelector('[data-managers]')) K.app.rerender(); });
     }
     if (!c.data) return c.failed ? { failed: true } : null;
     const rows = K.attendance.monthTable({ month, staff: [staff], planOf: K.attendanceView.adminPlan(staff.storeId, month), punches: c.data.punches || [], edits: c.data.edits || [], patterns: K.attendanceView.storePatterns(staff.storeId), checks: c.data.checks || [] });
     const t = rows && rows[0] ? rows[0].total : null;
-    return t ? { workDays: t.workDays, late: t.late, missingOut: t.missingOut } : null;
+    return t ? { workDays: t.workDays, late: t.late, missingOut: t.missingOut, lastPunch: lastPunchOf(staff.id, c.data) } : null;
+  }
+  const ATT_REFRESH_MS = 5 * 60 * 1000;
+  // 12/3〜 その人の今月の最後の打刻（タブレット・スマホとも。認めなかったスマホの打刻は外す）：{ at: Date, type, source, pending } か null
+  function lastPunchOf(staffId, data) {
+    const ms = (p) => (Number.isFinite(p.atMs) ? p.atMs : Date.parse(p.at));
+    const mine = K.attendance.withChecks((data.punches || []).filter((p) => p.staffId === staffId), data.checks || []);
+    const last = mine.slice().sort((a, b) => ms(a) - ms(b)).pop();
+    return last ? { at: new Date(ms(last)), type: last.type, source: last.source, pending: Boolean(last.pending) } : null;
   }
   function seenText(d) {
     const mins = Math.floor((Date.now() - d.getTime()) / 60000);
@@ -1283,7 +1295,20 @@
       ? el('div', { class: 'pp-detail' }, el('button', { type: 'button', class: 'text-btn pp-back', onclick: () => { peopleOpen = null; K.app.rerender(); } }, '‹ 一覧に戻る'), card(open), (() => {
           const v = open.email ? seenOf(open) : null;
           const fmt = (d) => `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
-          return el('dl', { class: 'pp-seen-box' }, el('dt', null, '最後に開いた日時'), el('dd', null, v ? `${fmt(v.last)}（${seenText(v.last)}）` : v === undefined ? '確かめられませんでした' : open.email ? 'まだ開いていません' : 'メール未登録のため、ログインできません'), el('dt', null, 'はじめて開いた日時'), el('dd', null, v ? fmt(v.first) : '—'));
+          // 12/3〜 最後の打刻（お店のタブレットで打っても「最後に開いた」は変わらないため、別に出す）
+          const a = open.staff ? attOf(open.staff) : null;
+          const lp = a && !a.failed ? a.lastPunch : undefined;
+          const where = (x) => (x.source === 'phone' ? 'スマホ' : x.source === 'kiosk' ? 'タブレット' : '');
+          const punchText = !open.staff ? null : lp ? `${fmt(lp.at)}（${seenText(lp.at)}）・${K.attendance.TYPES[lp.type] || ''}${where(lp) ? `・${where(lp)}` : ''}${lp.pending ? '・確認待ち' : ''}` : lp === null ? '今月はまだありません' : a && a.failed ? '確かめられませんでした' : '読み込んでいます…';
+          return el(
+            'dl',
+            { class: 'pp-seen-box' },
+            open.staff ? [el('dt', null, '最後の打刻'), el('dd', { 'data-last-punch': '' }, punchText)] : null,
+            el('dt', null, '最後に開いた日時'),
+            el('dd', null, v ? `${fmt(v.last)}（${seenText(v.last)}）` : v === undefined ? '確かめられませんでした' : open.email ? 'まだ開いていません' : 'メール未登録のため、ログインできません'),
+            el('dt', null, 'はじめて開いた日時'),
+            el('dd', null, v ? fmt(v.first) : '—')
+          );
         })(), readyBox(open), planBox(open), reqBox(open), attBox(open))
       : el('div', { class: 'pp-detail pp-detail--overview' }, progressBox(all), el('p', { class: 'pp-muted pp-hint' }, '左の一覧から名前を押すと、その人の準備・予定・申請・勤怠が出ます。'));
     return el('div', { class: `pp${open ? ' has-open' : ''}` }, listBox, detail);

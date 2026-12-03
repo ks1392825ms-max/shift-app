@@ -210,6 +210,7 @@
   }
 
   // ---- 今日 ----
+  const atMs = (p) => (Number.isFinite(p.atMs) ? p.atMs : Date.parse(p.at));
   function todayView(st, ctx) {
     const { date } = A().nowJst();
     if (st.month !== date.slice(0, 7)) return el('p', { class: 'att-empty' }, '「今日」は今月の表示のときに出ます。');
@@ -227,16 +228,50 @@
         if (plan && (plan.kind === 'off' || plan.kind === 'paid')) off.push({ m, plan });
         continue;
       }
-      const d = A().dayOf(mine, edit, { today: date, date });
-      let state = A().stateOf(mine);
+      // 12/3〜 時刻は確定したものだけ（認めていないスマホの例外の打刻は時刻に入れず「確認待ち」の印。認めないものは外す）
+      const checked = A().withChecks(mine, st.data.checks || []);
+      const editedAt = edit ? Date.parse(edit.at) || 0 : 0;
+      const pend = checked.filter((p) => p.pending && (!edit || atMs(p) > editedAt));
+      const d = A().dayOf(checked.filter((p) => !p.pending), edit, { today: date, date });
+      let state = A().stateOf(checked); // 認めない打刻は、状態にも数えない
       if (edit) state = d.out ? 'out' : d.in ? 'in' : 'wait';
       const late = A().isLate(plan, state);
-      rows.push({ m, plan, d, state: late ? 'late' : state, extra: !working });
+      rows.push({ m, plan, d, pend, state: late ? 'late' : state, extra: !working });
     }
     const order = { late: 0, br: 1, in: 2, wait: 3, out: 4 };
     rows.sort((a, b) => order[a.state] - order[b.state]);
     const count = (k) => rows.filter((r) => r.state === k).length;
     const label = { late: '未出勤', wait: 'これから', in: '出勤中', br: '休憩中', out: '退勤' };
+    const T = (x) => A().shortTime(x);
+    // 状態のあとの説明（PCのカードだけ。スマホは状態の言葉だけ）
+    const since = (r) => {
+      const d = r.d;
+      const start = r.plan && r.plan.start ? T(r.plan.start) : '';
+      if (r.state === 'late') return start ? ` ${start} 予定` : '';
+      if (r.state === 'wait') return start ? ` ${start}〜` : '';
+      const t = r.state === 'in' ? d.in : r.state === 'br' ? d.openBreak : d.out;
+      if (!t) return r.pend.length ? '（確認待ち）' : '';
+      return r.state === 'out' ? ` ${T(t)}` : ` ${T(t)}〜`;
+    };
+    // 出勤・休憩開始・休憩戻り・退勤（休憩が2回以上の日は「／」で並べる）
+    const cells = (r) => {
+      const d = r.d;
+      return {
+        in: T(d.in),
+        bs: d.breaks.map((b) => T(b.s)).concat(d.openBreak ? [T(d.openBreak)] : []),
+        be: d.breaks.map((b) => T(b.e)),
+        out: T(d.out),
+      };
+    };
+    const cell = (r, vals, k) => {
+      const v = vals[k];
+      // 休憩が2回以上：PC は「／」で並べる。スマホは最後の1回と「+1」（高さを詰める）
+      if (Array.isArray(v) && v.length) return el('dd', { 'aria-label': v.join('、') }, v.map((t, i) => el('span', { class: 'att-t' }, i ? el('span', { class: 'att-sep' }, '／') : null, t)), v.length > 1 ? el('small', { class: 'att-tmore', 'aria-hidden': 'true' }, `+${v.length - 1}`) : null);
+      if (v && !Array.isArray(v)) return el('dd', null, v);
+      const p = r.pend.filter((x) => x.type === k).sort((a, b) => atMs(a) - atMs(b))[0];
+      if (p) return el('dd', { class: 'is-pend' }, el('span', { class: 'att-pendtag' }, '確認待ち'), el('small', null, T(A().timeOf(p.at))));
+      return el('dd', { class: 'is-none', 'aria-label': 'なし' }, '—');
+    };
     return el(
       'div',
       { class: 'att-today' },
@@ -244,24 +279,29 @@
       el(
         'div',
         { class: 'att-counts' },
-        [['in', '出勤中'], ['br', '休憩中'], ['late', '未出勤（10分すぎ）'], ['wait', 'これから'], ['out', '退勤']].map(([k, t]) => el('div', { class: `att-count is-${k}` }, el('b', null, String(count(k))), el('span', null, `人 ${t}`)))
+        ['in', 'br', 'late', 'wait', 'out'].map((k) => el('div', { class: `att-count is-${k}${count(k) ? ' has' : ''}`, title: k === 'late' ? '予定の時刻から10分すぎても出勤していない人' : null }, el('span', null, el('i', { class: 'att-dot', 'aria-hidden': 'true' }), label[k]), el('b', null, String(count(k)), el('small', null, '人'))))
       ),
       rows.length
         ? el(
             'ul',
-            { class: 'att-list' },
-            rows.map((r) =>
-              el(
+            { class: 'att-list att-cards' },
+            rows.map((r) => {
+              const vals = cells(r);
+              return el(
                 'li',
                 { class: `att-row is-${r.state}` },
                 el('i', { class: 'att-dot', 'aria-hidden': 'true' }),
                 el('span', { class: 'att-name' }, r.m.name, r.extra ? el('small', { class: 'att-tag' }, '予定外') : null),
-                el('span', { class: 'att-plan' }, r.plan ? A().planLabel(r.plan) : '予定なし'),
-                el('span', { class: 'att-times' }, r.d.in ? `${A().shortTime(r.d.in)}〜${A().shortTime(r.d.out)}` : '—', r.d.breaks.length || r.d.openBreak ? el('small', null, ` 休憩 ${r.d.breaks.map((b) => `${A().shortTime(b.s)}-${A().shortTime(b.e)}`).join(' ')}${r.d.openBreak ? ` ${A().shortTime(r.d.openBreak)}〜` : ''}`) : null),
-                el('span', { class: `att-state is-${r.state}` }, label[r.state]),
-                canEdit(st, ctx) ? el('button', { type: 'button', class: 'btn btn--ghost btn--small', onclick: () => startEdit(st, r.m.id, date) }, '直す') : null
-              )
-            )
+                el('span', { class: 'att-st' }, el('span', { class: `att-state is-${r.state}` }, label[r.state]), el('span', { class: 'att-since' }, since(r))),
+                el('dl', { class: 'att-times4' }, [['in', '出勤'], ['bs', '休憩開始'], ['be', '休憩戻り'], ['out', '退勤']].flatMap(([k, t]) => [el('dt', null, t), cell(r, vals, k)])),
+                el(
+                  'div',
+                  { class: 'att-cardfoot' },
+                  el('span', { class: 'att-plan' }, r.plan && r.plan.kind === 'work' ? `予定 ${T(r.plan.start)}〜${T(r.plan.end)}` : r.plan ? A().planLabel(r.plan) : '予定なし'),
+                  canEdit(st, ctx) ? el('button', { type: 'button', class: 'btn btn--ghost btn--small', onclick: () => startEdit(st, r.m.id, date) }, '直す') : null
+                )
+              );
+            })
           )
         : el('p', { class: 'att-empty' }, '今日シフトがある人はいません。'),
       off.length ? el('p', { class: 'att-off' }, el('b', null, '今日の休み　'), off.map((x) => `${x.m.name}${x.plan.kind === 'paid' ? '（有給）' : ''}`).join('・')) : null

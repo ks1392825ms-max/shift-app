@@ -207,10 +207,10 @@
     return null;
   }
 
-  // 11/18〜 最後にアプリを開いた日時を記録する（本人の分だけ・1時間に1回まで。管理者が 設定 › スタッフ で見る）
+  // 11/18〜 最後にアプリを開いた日時を記録する（本人の分だけ・15分に1回まで（12/3〜 1時間から短く）。管理者が 設定 › スタッフ で見る）
   //   記録できなくても（電波がない・ルールの公開前など）、アプリの動きには関係しない
   const STAMP_KEY = 'shift-login-stamp';
-  const STAMP_EVERY_MS = 60 * 60 * 1000;
+  const STAMP_EVERY_MS = 15 * 60 * 1000;
   let stamping = false;
   function stampOpen(role) {
     if (stamping || !cloud.user || !cloud.backend || typeof cloud.backend.stampLogin !== 'function') return;
@@ -237,7 +237,7 @@
         stamping = false;
       });
   }
-  // アプリに戻ってきたときも記録する（1時間に1回まで）
+  // アプリに戻ってきたときも記録する（15分に1回まで）
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       const role = currentRole();
