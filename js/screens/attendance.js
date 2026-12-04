@@ -53,6 +53,9 @@
     return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}（${U.WEEKDAYS[K.calc.weekdayOf(date)]}）`;
   }
 
+  // 12/4〜 削除した人・在籍中を外した人の印（名前は変えない。集計表・出力は今までどおりの名前）
+  const formerTag = (m) => (m && m.former ? el('small', { class: 'att-tag att-tag--former' }, m.former === 'deleted' ? '削除済み' : '在籍外') : null);
+
   function table(st, ctx) {
     return A().monthTable({ month: st.month, staff: ctx.staffOf(st.storeId), planOf: st.plan, punches: st.data.punches, edits: st.data.edits, checks: st.data.checks || [], patterns: ctx.patternsOf ? ctx.patternsOf(st.storeId) : [] });
   }
@@ -66,7 +69,7 @@
     if (!mine.length) return out;
     for (const s of ctx.stores) {
       if (s.id === st.storeId) continue;
-      for (const o of ctx.staffOf(s.id)) {
+      for (const o of ctx.staffOf(s.id, { links: true })) {
         const m = o.personId ? mine.find((x) => x.personId === o.personId) : null;
         if (m) out.set(m.id, (out.get(m.id) || []).concat({ store: s, staff: o }));
       }
@@ -291,7 +294,7 @@
                 'li',
                 { class: `att-row is-${r.state}` },
                 el('i', { class: 'att-dot', 'aria-hidden': 'true' }),
-                el('span', { class: 'att-name' }, r.m.name, r.extra ? el('small', { class: 'att-tag' }, '予定外') : null),
+                el('span', { class: 'att-name' }, r.m.name, r.extra ? el('small', { class: 'att-tag' }, '予定外') : null, formerTag(r.m)),
                 el('span', { class: 'att-st' }, el('span', { class: `att-state is-${r.state}` }, label[r.state]), el('span', { class: 'att-since' }, since(r))),
                 el('dl', { class: 'att-times4' }, [['in', '出勤'], ['bs', '休憩開始'], ['be', '休憩戻り'], ['out', '退勤']].flatMap(([k, t]) => [el('dt', null, t), cell(r, vals, k)])),
                 el(
@@ -416,7 +419,7 @@
       el(
         'div',
         { class: 'att-people', role: 'group', 'aria-label': 'スタッフを選ぶ' },
-        rows.map((r) => el('button', { type: 'button', class: `att-chip${r.staff.id === st.staffId ? ' is-selected' : ''}`, 'aria-pressed': String(r.staff.id === st.staffId), onclick: () => { st.staffId = r.staff.id; st.editing = null; K.app.rerender(); } }, r.staff.name, r.total.shortDays || r.total.missingOut ? el('i', { class: 'att-warn-dot', 'aria-label': '確認が必要な日あり' }) : null))
+        rows.map((r) => el('button', { type: 'button', class: `att-chip${r.staff.id === st.staffId ? ' is-selected' : ''}`, 'aria-pressed': String(r.staff.id === st.staffId), onclick: () => { st.staffId = r.staff.id; st.editing = null; K.app.rerender(); } }, r.staff.name, formerTag(r.staff), r.total.shortDays || r.total.missingOut ? el('i', { class: 'att-warn-dot', 'aria-label': '確認が必要な日あり' }) : null))
       ),
       st.editing ? editForm(st, ctx, rows) : null,
       el(
@@ -631,7 +634,7 @@
           'div',
           { class: 'att-person__nav' },
           el('button', { type: 'button', class: 'att-person__arrow', 'aria-label': '前の人', disabled: one, onclick: () => go(-1) }, '‹'),
-          el('p', { class: 'att-person__who', 'aria-live': 'polite' }, el('b', null, rows[i].staff.name), el('span', null, `${i + 1} / ${rows.length}`)),
+          el('p', { class: 'att-person__who', 'aria-live': 'polite' }, el('b', null, rows[i].staff.name, formerTag(rows[i].staff)), el('span', null, `${i + 1} / ${rows.length}`)),
           el('button', { type: 'button', class: 'att-person__arrow', 'aria-label': '次の人', disabled: one, onclick: () => go(1) }, '›')
         ),
         el('div', { class: 'att-paper' }, A().sheetPage(rows[i], { store, month: st.month }))
@@ -888,11 +891,21 @@
       email: String((user && user.email) || '').toLowerCase(),
       stores,
       showStoreChips: false, // 管理者は画面上の店舗の切り替えを使う
-      staffOf: (storeId) => K.storage.getStaff({ storeId }).map(staffInfo),
+      // 12/4〜 削除した人・在籍中を外した人も、その月にその店舗の打刻・修正がある人は出す（月の途中で辞めた・店舗を移った人の勤怠が消えないように）
+      //   2店舗の合計（links）では、今もほかの店舗にいる人と「同じ人」でつながっている人も出す
+      staffOf: (storeId, opts) => K.storage.getStaff({ storeId }).map(staffInfo).concat(formerOf(storeId, opts)),
       patternsOf: storePatterns,
       planSource: async (storeId, month) => adminPlan(storeId, month),
     };
     const st = stateFor('owner', ctx);
+    function formerOf(storeId, opts) {
+      const list = K.storage.getFormerStaff ? K.storage.getFormerStaff(storeId) : [];
+      if (!list.length) return [];
+      const d = st.data && st.dataKey === `${storeId}|${st.month}` ? st.data : st.others && st.others[`${storeId}|${st.month}`] ? st.others[`${storeId}|${st.month}`].data : null;
+      const used = new Set(d ? [...(d.punches || []), ...(d.edits || [])].filter((x) => x.storeId === storeId).map((x) => x.staffId) : []);
+      const nowPeople = new Set(opts && opts.links ? ctx.stores.flatMap((s) => K.storage.getStaff({ storeId: s.id })).map((m) => m.personId).filter(Boolean) : []);
+      return list.filter((m) => used.has(m.id) || (m.personId && nowPeople.has(m.personId))).map((m) => ({ ...staffInfo(m), former: m.former }));
+    }
     if (cur && st.storeId !== cur.id && stores.some((s) => s.id === cur.id)) {
       st.storeId = cur.id;
       st.editing = null;

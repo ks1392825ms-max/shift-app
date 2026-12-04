@@ -7329,6 +7329,7 @@ body.is-kiosk .screen {
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
+.att-tag--former { background: var(--no-bg) !important; color: var(--no) !important; }
 .att-tag { display: inline-block; margin-left: 4px; font-size: 11px; letter-spacing: 0; vertical-align: middle; padding: 1px 6px; border-radius: 999px; background: var(--biz-bg); color: var(--biz); font-weight: 700; }
 .att-st {
   margin-top: -4px;

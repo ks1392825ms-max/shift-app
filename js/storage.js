@@ -951,6 +951,14 @@
   // ---- スタッフ ----
 
   // storeId を指定するとその店舗だけ。includeInactive で在籍していない人も含める
+  // 12/4〜 削除した人・在籍中を外した人（勤怠の画面で、その月に打刻がある人を出すため）。former: 'deleted' | 'inactive'
+  function getFormerStaff(storeId) {
+    return data.staff
+      .filter((s) => s.storeId === storeId && (s.deleted || !s.active))
+      .sort((a, b) => a.order - b.order)
+      .map((s) => ({ ...copy(s), former: s.deleted ? 'deleted' : 'inactive' }));
+  }
+
   function getStaff({ storeId, includeInactive = false } = {}) {
     return active(data.staff)
       .filter((s) => (!storeId || s.storeId === storeId) && (includeInactive || s.active))
@@ -2353,6 +2361,7 @@
     getPatternUsers,
     deletePattern,
     getStaff,
+    getFormerStaff,
     getStaffMember,
     addStaff,
     updateStaff,
