@@ -73,8 +73,13 @@
   }
 
   // 今の打刻（0時〜5時は、前の日に出勤したままの分を続ける）
+  // 12/4〜 5時をすぎたら前の日を引き継がない（iPad と同じ）。前の日に退勤を押し忘れても、次の日に出勤を押せるように
+  //   その日の分は、日をまたぐ勤務の振り分け（夜中の退勤は前の日の勤務）をしてから取り出す
   function current() {
-    return A().currentPunches(st.punches, A().nowJst().date).filter((p) => p.staffId === st.staffId);
+    const { date, min } = A().nowJst();
+    const mine = st.punches.filter((p) => p.staffId === st.staffId);
+    if (min < A().CARRY_MIN) return A().currentPunches(mine, date);
+    return A().assignPunches(mine).get(`${st.staffId}|${date}`) || [];
   }
 
   // スマホの位置を1回だけ取る（取れないときは null）
