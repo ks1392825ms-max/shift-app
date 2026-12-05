@@ -112,6 +112,9 @@
       if (s.autoRunId !== undefined && !isId(s.autoRunId)) delete s.autoRunId;
       // 当日の欠勤・休暇：形が正しくなければ情報だけ捨てる（マスの休み・有給は残す）
       if (s.absence !== undefined && !isAbsence(s.absence, s.kind)) delete s.absence;
+      // 12/5〜 イベント（その日だけ）：通常勤務の日だけ・20文字まで。正しくなければ項目だけ捨てる
+      if (s.event !== undefined && !(s.kind === 'work' && typeof s.event === 'string' && s.event.trim() && s.event.length <= 20)) delete s.event;
+      if (s.eventTbd !== undefined && !(s.eventTbd === true && s.event)) delete s.eventTbd;
     }
     // 社用予定の内容・詳細（ある場合だけ）：正しくなければ項目だけ捨てる（社用時間は残す）
     for (const b of data.businessTimes) {

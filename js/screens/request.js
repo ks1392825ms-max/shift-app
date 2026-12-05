@@ -617,7 +617,7 @@
 
   function cellText(cell, mine, date) {
     if (!cell) return '';
-    if (cell.k === 'work') return cell.t;
+    if (cell.k === 'work') return cell.e ? `${cell.t} ${cell.e}` : cell.t; // 12/5〜 イベントの内容も
     if (cell.k === 'business') return `社用 ${cell.t}`;
     if (cell.k === 'closed') return cell.t || '定休';
     if (cell.k === 'off') return mine && view.pub.myPaid.has(date) ? '有' : '休';
@@ -662,7 +662,7 @@
         mark = el(
           'span',
           { class: `pub-tl__bar${c.k === 'business' ? ' is-business' : ''}`, style: { left: pct(r.start), width: pct(from * 60 + (r.end - r.start)) } },
-          el('span', { class: 'pub-tl__bar-text', 'aria-hidden': 'true' }, `${c.k === 'business' ? '社用 ' : ''}${shortRange(c.t)}`)
+          el('span', { class: 'pub-tl__bar-text', 'aria-hidden': 'true' }, `${c.k === 'business' ? '社用 ' : ''}${shortRange(c.t)}${c.e ? ` ${c.e}` : ''}`)
         );
       } else {
         const text = cellText(c, true, day.date);

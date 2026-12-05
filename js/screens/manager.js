@@ -676,7 +676,7 @@
 
   function pubCell(cell, closed) {
     if (!cell) return closed ? { cls: 'cell--closed', text: '定休', label: '定休日' } : { cls: 'cell--blank', text: '', label: '空欄' };
-    if (cell.k === 'work') return { cls: 'cell--work', text: shortRange(cell.t), label: `勤務 ${cell.t}` };
+    if (cell.k === 'work') return { cls: `cell--work${cell.e ? ' has-event' : ''}`, text: cell.e ? [el('span', { class: 'cell__main' }, shortRange(cell.t)), el('span', { class: 'cell__event', 'aria-hidden': 'true' }, cell.e)] : shortRange(cell.t), label: `勤務 ${cell.t}${cell.e ? `（${cell.e}）` : ''}` };
     if (cell.k === 'business') return { cls: 'cell--business', text: [el('span', { class: 'cell__tag' }, '社'), shortRange(cell.t)], label: `社用 ${cell.t}` };
     if (cell.k === 'closed') return { cls: 'cell--closed', text: cell.t || '定休', label: cell.t === '休業' ? '臨時休業' : '定休日' };
     if (cell.k === 'off') return { cls: 'cell--off', text: '休', label: '休み' };

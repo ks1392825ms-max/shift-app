@@ -104,6 +104,18 @@
         plans.length > 1 ? el('span', { class: 'cell__plan-more' }, `＋${plans.length - 1}`) : null
       );
     }
+    // 12/5〜 イベント（その日だけ）：勤務の下に内容の札。時間が未定なら、マスを点線の「成人式 未定」にする
+    let eventLine = null;
+    if (shift && shift.kind === 'work' && shift.event) {
+      c.label += `（イベント：${shift.event}${shift.eventTbd ? '・時間は未定' : ''}）`;
+      if (shift.eventTbd) {
+        c.cls += ' is-event-tbd';
+        c.text = el('span', { class: 'cell__tbd' }, `${shift.event} 未定`);
+      } else {
+        c.cls += ' has-event';
+        eventLine = el('span', { class: 'cell__event', 'aria-hidden': 'true' }, shift.event);
+      }
+    }
     // スタッフが出した希望休の日（共有モードのとき）。シフトのデータは変えず、印を付けるだけ
     // 承認済み＝「希」、申請中＝「希?」（却下は印なし）
     const wishStatus = K.storage.isCloud() ? K.requests.adminWishStatus(member.id, date) : null;
@@ -147,7 +159,8 @@
           onclick: () => openSheet(member, date),
           title: [plans.length ? plans.map(K.businessUI.planText).join('\n') : null, issues ? issues.join('、') : null].filter(Boolean).join('\n') || null,
         },
-        planLine ? el('span', { class: 'cell__main' }, c.text) : c.text,
+        planLine || eventLine ? el('span', { class: 'cell__main' }, c.text) : c.text,
+        eventLine,
         planLine,
         wish ? el('span', { class: 'cell__wish', 'aria-hidden': 'true' }, wishStatus === 'pending' ? '希?' : '希') : null,
         bday ? el('span', { class: 'cell__bday', 'aria-hidden': 'true' }, '不在') : null,
@@ -347,6 +360,60 @@
     }
   }
 
+  // 12/5〜 イベント（その日だけ）：内容と、出勤・退勤（スクロールで選ぶ）。時間が未定なら「未定」で入れておける
+  function eventSection(member, date, current) {
+    if (!K.wheel) return null; // 時刻をスクロールで選ぶ部品がないときは出さない（マスの画面そのものは開く）
+    const ev = current && current.kind === 'work' && current.event ? current : null;
+    const p = current && current.kind === 'work' ? K.storage.shiftPattern(current) : null;
+    const st = { start: (p && p.start) || '09:00', end: (p && p.end) || '18:00', tbd: Boolean(ev && ev.eventTbd) };
+    const title = el('input', { type: 'text', id: 'cell-event-title', class: 'field__input', maxlength: String(K.storage.MAX_EVENT), value: ev ? ev.event : '', placeholder: '例：成人式', 'aria-label': 'イベントの内容' });
+    const startBtn = K.wheel.button({ value: st.start, from: '03:00', to: '24:00', step: 15, label: '出勤', onchange: (v) => (st.start = v) });
+    const endBtn = K.wheel.button({ value: st.end, from: '03:00', to: '24:00', step: 15, label: '退勤', onchange: (v) => (st.end = v) });
+    const times = el('div', { class: 'sheet__event-times' }, startBtn, el('span', null, '〜'), endBtn);
+    const tbd = el('input', { type: 'checkbox', id: 'cell-event-tbd', checked: st.tbd, onchange: () => { st.tbd = tbd.checked; times.hidden = st.tbd; } });
+    times.hidden = st.tbd;
+    const msg = el('p', { class: 'form-error', role: 'alert', hidden: true });
+    const save = () => {
+      try {
+        K.storage.setShiftEvent(member.id, date, view.store.id, { title: title.value, start: st.start, end: st.end, tbd: st.tbd });
+      } catch (err) {
+        msg.textContent = err.message;
+        msg.hidden = false;
+        return;
+      }
+      refreshAll();
+      K.app.toast(st.tbd ? `イベント「${title.value.trim()}」を入れました（時間は未定）。` : `イベント「${title.value.trim()}」を入れました（${U.formatTime(st.start)}〜${U.formatTime(st.end)}）。`);
+      closeSheet();
+    };
+    const remove = () => {
+      try {
+        K.storage.clearShiftEvent(member.id, date);
+      } catch (err) {
+        msg.textContent = err.message;
+        msg.hidden = false;
+        return;
+      }
+      refreshAll();
+      K.app.toast('イベントを外しました（勤務はそのまま）。');
+      closeSheet();
+    };
+    return el(
+      'section',
+      { class: 'sheet__event', 'aria-label': 'イベント（その日だけ）' },
+      el('p', { class: 'sheet__label' }, 'イベント（その日だけ）'),
+      title,
+      times,
+      el('label', { class: 'sheet__event-tbd' }, tbd, '時間はまだ決まっていない（「未定」で入れておく）'),
+      msg,
+      el(
+        'div',
+        { class: 'sheet__event-btns' },
+        ev ? el('button', { type: 'button', class: 'btn btn--ghost', onclick: remove }, 'イベントを外す') : el('span'),
+        el('button', { type: 'button', class: 'btn btn--primary', onclick: save }, ev ? 'イベントを保存' : 'イベントを入れる')
+      )
+    );
+  }
+
   // done：「次の日へ進む」で開いたとき、前の日に入れた内容 { date, text }
   function openSheet(member, date, done = null) {
     closeSheet(false);
@@ -441,6 +508,7 @@
         { type: 'button', class: 'btn btn--ghost sheet__absence-btn', onclick: () => openAbsenceSheet(member, date) },
         current && current.absence ? `欠勤・休暇の内容を見る（${K.storage.ABSENCE_STATUS[current.absence.status]}）` : '欠勤・休暇を登録'
       ),
+      eventSection(member, date, current),
       el(
         'div',
         { class: 'sheet__foot' },
@@ -961,7 +1029,10 @@
     const monthLabel = `${Number(view.month.slice(5))}月`;
     const blank = view.check.blank;
     const note = view.check.total || blank ? `\n（注意：チェックの注意 ${view.check.total}件・未入力のスタッフ ${blank}人があります）` : '';
-    if (!window.confirm(`${view.store.name}の${monthLabel}のシフトを確定しますか？\n確定すると、「確定を取り消す」を押すまで変更できません。${note}${requestNote()}`)) return;
+    // 12/5〜 イベントの時間が未定のマスがあるときは知らせる（仮の時間がスタッフに伝わらないように）
+    const tbd = K.storage.tbdEventShifts ? K.storage.tbdEventShifts(view.store.id, view.month) : [];
+    const tbdNote = tbd.length ? `\n（注意：イベントの時間が未定の人が ${tbd.length}人あります。スタッフの画面には「（時間未定）」と出ます）` : '';
+    if (!window.confirm(`${view.store.name}の${monthLabel}のシフトを確定しますか？\n確定すると、「確定を取り消す」を押すまで変更できません。${note}${tbdNote}${requestNote()}`)) return;
     const { id: storeId } = view.store;
     const month = view.month;
     try {

@@ -32,6 +32,8 @@
         if (s.kind === 'work' || s.kind === 'business') {
           const p = K.storage.shiftPattern(s); // その日だけ変えた勤務時間も、そのまま出す
           cells[m.id] = { k: s.kind, t: p ? `${U.formatTime(p.start)}〜${U.formatTime(p.end)}` : '' };
+          // 12/5〜 イベント（その日だけ）：内容を e に入れる（時間が未定なら、その旨も）
+          if (s.kind === 'work' && s.event) cells[m.id].e = s.eventTbd ? `${s.event}（時間未定）` : s.event;
         } else {
           // 通常休・有給は、どちらも「休」
           cells[m.id] = { k: 'off' };

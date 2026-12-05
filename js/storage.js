@@ -1661,6 +1661,11 @@
       if (existing) delete existing.absence;
       // 勤務パターンを選び直したら、その日だけの勤務時間は消す（パターンの時間に戻す）
       if (existing) clearCustomTime(existing);
+      // 12/5〜 マスを選び直したら、イベントも外す（選び直した内容が新しい予定）
+      if (existing) {
+        delete existing.event;
+        delete existing.eventTbd;
+      }
       if (existing) Object.assign(existing, fields, { deleted: false, updatedAt: now });
       else d.shifts.push({ id, staffId, date, ...fields, createdAt: now, updatedAt: now, deleted: false });
     });
@@ -1821,6 +1826,81 @@
     return shift.kind === 'work' && hasCustomTime(shift) ? { ...p, start: shift.start, end: shift.end, custom: true } : p;
   }
 
+  // ---- イベント（その日だけ・12/5〜）：成人式など。マスを押した画面で、内容と出勤・退勤の時刻（スクロールで選ぶ）を入れる ----
+  // shift.event：内容（20文字まで）／shift.eventTbd：時間はまだ決まっていない（true のときは勤務パターンの時間で仮に数える）
+  // 保存すると、そのマスは通常勤務になる（その日だけの勤務時間）。もとが勤務ならその勤務パターン、そうでなければ
+  // その人に登録された、その店舗で使える最初の勤務パターンを、休憩などの元にする
+  const MAX_EVENT = 20;
+  const EVENT_FROM = '03:00';
+  const EVENT_TO = '24:00';
+  function setShiftEvent(staffId, date, storeId, { title, start, end, tbd } = {}) {
+    const member = findActive(data.staff, staffId, 'スタッフが見つかりませんでした。');
+    if (!U.isValidDate(date)) throw new Error('日付が正しくありません。');
+    const store = findActive(data.stores, storeId, '店舗を選んでください。');
+    assertEditable(store.id, date);
+    const name = cleanText(title, { label: 'イベントの内容', max: MAX_EVENT, required: true });
+    const existing = data.shifts.find((x) => x.id === shiftId(staffId, date) && !x.deleted) || null;
+    if (existing && shiftStoreId(existing) !== store.id) {
+      const other = data.stores.find((x) => x.id === shiftStoreId(existing));
+      throw new Error(`この日は${other ? other.name : '別の店舗'}のシフトが入っています。`);
+    }
+    if (member.storeId !== store.id && !existing) throw new Error(`${member.name}さんはこの店舗の所属ではありません。`);
+    if (existing && existing.absence) throw new Error('この日は当日の欠勤・休暇が登録されています。先に取り消してください。');
+    const usable = (id) => {
+      const p = data.shiftPatterns.find((x) => x.id === id && !x.deleted);
+      return p && patternAvailableIn(p, store.id) ? p : null;
+    };
+    const pattern = (existing && existing.kind === 'work' && usable(existing.patternId)) || member.patternIds.map(usable).find(Boolean);
+    if (!pattern) throw new Error(`${member.name}さんに、この店舗で使える勤務パターンが登録されていません。設定画面で追加してください。`);
+    let range = null;
+    if (!tbd) {
+      if (!U.isValidTime(start, 15) || !U.isValidTime(end, 15)) throw new Error('出勤・退勤の時刻を選んでください。');
+      if (start < EVENT_FROM || end > EVENT_TO) throw new Error('時刻は朝3:00〜夜24:00の間で選んでください。');
+      if (U.toMinutes(end) - U.toMinutes(start) < 30) throw new Error('退勤は出勤の30分以上あとにしてください。');
+      range = { start, end };
+      const inside = (r) => r.start >= start && r.end <= end;
+      const outBreak = existing && existing.kind === 'work' ? (existing.breaks || []).find((b) => !inside(b)) : null;
+      if (outBreak) throw new Error(`休憩（${U.formatTime(outBreak.start)}〜${U.formatTime(outBreak.end)}）が、この時間からはみ出します。先に休憩を直してください。`);
+      const outPlan = getBusinessTimes({ staffId }).find((b) => b.type === 'date' && b.date === date && !inside(b));
+      if (outPlan) throw new Error(`社用の予定（${U.formatTime(outPlan.start)}〜${U.formatTime(outPlan.end)}）が、この時間からはみ出します。先に社用の予定を直してください。`);
+    }
+    const id = shiftId(staffId, date);
+    const now = U.nowIso();
+    commit((d) => {
+      let x = d.shifts.find((y) => y.id === id);
+      const keepBreaks = x && !x.deleted && x.kind === 'work' && x.patternId === pattern.id && Array.isArray(x.breaks) ? x.breaks : [];
+      if (!x) {
+        x = { id, staffId, date, createdAt: now, deleted: false };
+        d.shifts.push(x);
+      }
+      delete x.autoRunId;
+      delete x.absence;
+      clearCustomTime(x);
+      Object.assign(x, { kind: 'work', patternId: pattern.id, storeId: store.id, breaks: keepBreaks, event: name, deleted: false, updatedAt: now });
+      if (range && !(range.start === pattern.start && range.end === pattern.end)) Object.assign(x, { start: range.start, end: range.end });
+      if (tbd) x.eventTbd = true;
+      else delete x.eventTbd;
+    });
+    return getShift(staffId, date);
+  }
+  // イベントを外す（勤務・時間はそのまま。未定の印も外す）
+  function clearShiftEvent(staffId, date) {
+    const shift = data.shifts.find((x) => x.id === shiftId(staffId, date) && !x.deleted);
+    if (!shift || !shift.event) return null;
+    assertEditable(shiftStoreId(shift), date);
+    commit((d) => {
+      const x = d.shifts.find((y) => y.id === shift.id);
+      delete x.event;
+      delete x.eventTbd;
+      x.updatedAt = U.nowIso();
+    });
+    return getShift(staffId, date);
+  }
+  // その店舗・月で、イベントの時間がまだ未定のマス（確定の前に知らせる）
+  function tbdEventShifts(storeId, month) {
+    return active(data.shifts).filter((x) => x.kind === 'work' && x.event && x.eventTbd && x.date.slice(0, 7) === month && shiftStoreId(x) === storeId).map(copy);
+  }
+
   // その日だけの勤務時間を保存する（range：{ start, end }。パターンと同じ時間なら、その日だけの時間を消す）
   // 15分単位・0:00〜24:00・30分以上。確定済みの月は変えられない。休憩・社用予定（日付指定）がはみ出すときは保存しない
   function setShiftTime(staffId, date, range) {
@@ -1844,6 +1924,7 @@
       delete s.autoRunId;
       if (same) clearCustomTime(s);
       else Object.assign(s, { start: range.start, end: range.end });
+      delete s.eventTbd; // 12/5〜 時間を決めたら、イベントの「未定」は外す
       s.updatedAt = U.nowIso();
     });
     return getShift(staffId, date);
@@ -2356,6 +2437,10 @@
     weeklyBusinessPattern,
     hasCustomTime,
     setShiftTime,
+    setShiftEvent,
+    clearShiftEvent,
+    tbdEventShifts,
+    MAX_EVENT,
     addPattern,
     updatePattern,
     getPatternUsers,
