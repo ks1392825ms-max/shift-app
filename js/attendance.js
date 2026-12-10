@@ -323,16 +323,34 @@
   }
   // 1日分に、予定との比べ（残業・遅刻・早退・早出）を足す
   // 残業 ＝ 労働 − 予定の労働（早出も含め、遅刻した分は差し引き。マイナスは0）。予定がない日は残業なし（11/12 ユーザー）
+  // 12/10〜 予定がある日の数え方（ユーザー）：
+  //   ・予定より早く来た分は数えない（打刻の時刻はそのまま。計算だけ予定の出勤から）
+  //   ・予定の退勤をすぎた分（残業）は15分ごと（15分＝0.25時間。15分に満たない分は数えない）
+  //   実働 ＝（予定の出勤か打刻の遅いほう 〜 予定の退勤か打刻の早いほう）− 休憩 − 外出 ＋ 残業（15分ごと）
+  //   予定がない日は、今までどおり打刻どおり（残業なし）
+  const OVER_STEP = 15;
   function compare(day) {
     const planMin = planWorkMin(day.plan);
-    const overMin = planMin != null && day.workMin != null ? Math.max(0, day.workMin - planMin) : 0;
     const a = toMinX(day.in);
     const z = toMinX(day.out);
     const work = isWorkPlan(day.plan);
     const ps = work ? toMin(day.plan.start) : null;
     const pe = work ? toMin(day.plan.end) : null;
+    let workMin = day.workMin;
+    let overMin = 0;
+    if (work && day.workMin != null && a != null && z != null) {
+      // 休憩・外出は、とった時間帯で引く（予定の退勤のあとの休憩は、残業から引く）
+      const gaps = [...(day.breaks || []), ...(day.outs || [])].map((g) => [toMinX(g.s), toMinX(g.e)]).filter(([s1, e1]) => s1 != null && e1 != null && e1 > s1);
+      const overlap = (s1, e1, lo, hi) => Math.max(0, Math.min(e1, hi) - Math.max(s1, lo));
+      const worked = (lo, hi) => Math.max(0, overlap(a, z, lo, hi) - gaps.reduce((sum, [s1, e1]) => sum + overlap(Math.max(s1, a), Math.min(e1, z), lo, hi), 0));
+      const regular = worked(ps, pe); // 予定の出勤〜退勤の間だけ（早く来た分は数えない）
+      overMin = Math.floor(worked(pe, Infinity) / OVER_STEP) * OVER_STEP;
+      workMin = regular + overMin;
+    }
     return {
       ...day,
+      actualMin: day.workMin, // 打刻どおりの時間（参考）
+      workMin,
       planMin,
       overMin,
       late: work && a != null && a > ps,
@@ -618,8 +636,9 @@
     return U.WEEKDAYS[K.calc.weekdayOf(date)];
   }
   // 分 → 小数第1位の時間「7.3」
+  // 時間（分）→「8.25」（12/10〜 小数第2位まで。「9.0」「8.5」のように、いらない0は1つだけ残して消す）
   function hours(min) {
-    return (Math.round((min || 0) / 6) / 10).toFixed(1);
+    return (Math.round(((min || 0) / 60) * 100) / 100).toFixed(2).replace(/(\.\d)0$/, '$1');
   }
   const MARKS = [['late', '遅刻'], ['leftEarly', '早退'], ['cameEarly', '早出'], ['paid', '有給'], ['short', '休憩不足'], ['missingOut', '退勤なし'], ['pending', '確認待ち'], ['dup', '重複'], ['edited', '修正']];
   function marksOf(d) {

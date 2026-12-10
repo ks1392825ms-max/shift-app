@@ -89,7 +89,7 @@
   const STYLE_IDS = { title: 1, label: 2, cell: 3, head: 4, num1: 5, time: 6, total: 7, small: 8, sun: 9, sat: 10, totalNum: 11 };
   const STYLES_XML =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-    '<numFmts count="1"><numFmt numFmtId="164" formatCode="0.0"/></numFmts>' +
+    '<numFmts count="1"><numFmt numFmtId="164" formatCode="0.0#"/></numFmts>' +
     '<fonts count="7">' +
     ['<sz val="11"/>', '<b/><sz val="11"/>', '<b/><sz val="14"/>', '<sz val="9"/><color rgb="FF666666"/>', '<sz val="11"/><color rgb="FFCC0000"/>', '<sz val="11"/><color rgb="FF0055CC"/>', '<b/><sz val="12"/>'].map((f) => `<font>${f}<name val="Yu Gothic"/><family val="3"/><charset val="128"/></font>`).join('') +
     '</fonts>' +
