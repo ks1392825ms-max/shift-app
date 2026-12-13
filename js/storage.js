@@ -36,6 +36,7 @@
     'staffingRules', 'dayOverrides', 'holidays', 'requests', 'staffAccounts', 'publications', 'managers',
     'bookingChecks', // 11/20〜 予約サイトへの入力のチェック（管理者だけ）
     'bookingPatterns', // 12/1〜 v63 予約サイトの勤務パターン（名前・短縮名・時間。転記アシスタントで、時間が同じものを出す。管理者だけ）
+    'meetingPlans', // 12/12〜 AI会議日程調整（月ごと：対象の人・会議時間・取り込んだ予約のふさがっている時間・確定の履歴。管理者だけ）
   ];
   // 職種（St／As のどちらで数えるかは U.POSITION_ROLE）と雇用形態
   const POSITIONS = ['stylist', 'junior_stylist', 'junior_assistant', 'assistant'];
@@ -1214,6 +1215,85 @@
       cur.deleted = true;
       cur.updatedAt = U.nowIso();
     });
+  }
+
+  // ---- AI会議日程調整（12/12〜）：月ごとに1件（id：mp_YYYY-MM） ----
+  //   { month, staffIds, durationMin, windowStart, windowEnd, busy: [{ staffId, date, start, end }], importedAt, importedCount, runAt, history: [{ at, by, date, start, end, staffIds }] }
+  //   お客様の情報は入れない（ふさがっている時間だけ）
+  const MAX_MEETING_STAFF = 8;
+  const MAX_MEETING_BUSY = 3000;
+  const MAX_MEETING_HISTORY = 50;
+  const meetingId = (month) => `mp_${month}`;
+  function getMeetingPlan(month) {
+    const r = active(data.meetingPlans).find((x) => x.id === meetingId(month));
+    return r ? copy(r) : null;
+  }
+  function putMeetingPlan(month, patch) {
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new Error('対象の年月が正しくありません。');
+    const now = U.nowIso();
+    commit((d) => {
+      let r = d.meetingPlans.find((x) => x.id === meetingId(month));
+      if (!r) {
+        r = { id: meetingId(month), month, staffIds: [], durationMin: null, windowStart: '10:00', windowEnd: '19:00', busy: [], importedAt: null, importedCount: 0, runAt: null, history: [], createdAt: now, deleted: false };
+        d.meetingPlans.push(r);
+      }
+      Object.assign(r, patch, { deleted: false, updatedAt: now });
+    });
+    return getMeetingPlan(month);
+  }
+  function saveMeetingSettings(month, { staffIds, durationMin, windowStart, windowEnd }) {
+    const ids = [...new Set(staffIds || [])];
+    if (ids.length > MAX_MEETING_STAFF) throw new Error(`対象の人は${MAX_MEETING_STAFF}人までです。`);
+    for (const id of ids) findActive(data.staff, id, 'スタッフが見つかりませんでした。');
+    const dur = durationMin === null || durationMin === '' || durationMin === undefined ? null : Number(durationMin);
+    if (dur !== null && (!Number.isInteger(dur) || dur < 30 || dur > 480 || dur % 30)) throw new Error('会議時間は30分〜8時間（30分きざみ）で選んでください。');
+    if (!U.isValidTime(windowStart) || !U.isValidTime(windowEnd) || windowStart >= windowEnd) throw new Error('会議にしてよい時間帯が正しくありません。');
+    return putMeetingPlan(month, { staffIds: ids, durationMin: dur, windowStart, windowEnd });
+  }
+  function importMeetingBusy(month, items) {
+    const clean = (items || []).filter((x) => x && isActiveStaffId(x.staffId) && U.isValidDate(x.date) && x.date.slice(0, 7) === month && U.isValidTime(x.start, 1) && U.isValidTime(x.end, 1) && x.start < x.end).map((x) => ({ staffId: x.staffId, date: x.date, start: x.start, end: x.end }));
+    if (clean.length > MAX_MEETING_BUSY) throw new Error(`取り込めるのは${MAX_MEETING_BUSY}件までです。`);
+    return putMeetingPlan(month, { busy: clean, importedAt: U.nowIso(), importedCount: clean.length });
+  }
+  function markMeetingRun(month) {
+    return putMeetingPlan(month, { runAt: U.nowIso() });
+  }
+  // 確定：対象の人ごとに、日付を指定した社用（会議・ミーティング）を入れる。全員分を確かめてから、まとめて入れる
+  //   同じ日・同じ時間の会議がもう入っている人は入れない（重ねて入れない）。戻り値：{ added: [staffId], skipped: [staffId] }
+  function confirmMeeting(month, { date, start, end, staffIds }, who) {
+    if (!U.isValidDate(date) || date.slice(0, 7) !== month) throw new Error('日付が正しくありません。');
+    const ids = [...new Set(staffIds || [])];
+    if (!ids.length) throw new Error('対象の人がいません。');
+    const added = [];
+    const skipped = [];
+    const records = [];
+    const now = U.nowIso();
+    for (const id of ids) {
+      const same = active(data.businessTimes).some((b) => b.type === 'date' && b.staffId === id && b.date === date && b.start === start && b.end === end && b.category === 'meeting');
+      if (same) {
+        skipped.push(id);
+        continue;
+      }
+      const member = findActive(data.staff, id, 'スタッフが見つかりませんでした。');
+      let clean;
+      try {
+        clean = normalizeBusinessTime({ staffId: id, type: 'date', date, start, end, category: 'meeting', note: '' });
+      } catch (err) {
+        throw new Error(`${member.name}さん：${err.message}`);
+      }
+      records.push({ id: U.uuid(), ...clean, createdAt: now, updatedAt: now, deleted: false });
+      added.push(id);
+    }
+    const plan = getMeetingPlan(month);
+    const history = [{ at: now, by: String(who || ''), date, start, end, staffIds: ids, added: added.length }, ...((plan && plan.history) || [])].slice(0, MAX_MEETING_HISTORY);
+    commit((d) => {
+      for (const r of records) d.businessTimes.push(r);
+    });
+    putMeetingPlan(month, { history });
+    return { added, skipped };
+  }
+  function isActiveStaffId(id) {
+    return active(data.staff).some((m) => m.id === id);
   }
 
   function getManagers() {
@@ -2525,6 +2605,11 @@
     undoAutoShifts,
     getSamePersonStaff,
     getManagers,
+    getMeetingPlan,
+    saveMeetingSettings,
+    importMeetingBusy,
+    markMeetingRun,
+    confirmMeeting,
     BOOKING_SITES,
     getBookingChecks,
     getBookingPatterns,

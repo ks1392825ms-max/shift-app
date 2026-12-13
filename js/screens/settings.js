@@ -15,6 +15,7 @@
     ['attendance', '勤怠'],
     ['data', 'データ'],
     ['display', '表示'],
+    ['meeting', 'AI会議'], // 12/12〜 AI会議日程調整
   ];
 
   let tab = 'stores';
