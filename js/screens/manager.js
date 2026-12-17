@@ -1112,6 +1112,63 @@
       );
   }
 
+  // ---- 12/13〜 AI会議：決める人（代表）に選ばれた幹部の画面のいちばん上に、送られた候補。選んで「この日に決める」 ----
+  //   読むのは2分に1回まで（読む量を増やさない）。決めた日は、管理者の画面が開いたときに全員の社用予定に登録される
+  const meet = { at: 0, loading: false, list: [], picked: {}, busy: false };
+  function loadMeeting(force) {
+    const b = backend();
+    if (!b || !b.loadMeetingOffers || meet.loading || (!force && Date.now() - meet.at < 2 * 60 * 1000)) return;
+    meet.loading = true;
+    b.loadMeetingOffers()
+      .then((list) => { meet.list = list || []; })
+      .catch(() => { meet.list = []; })
+      .finally(() => { meet.loading = false; meet.at = Date.now(); K.app.rerender(); });
+  }
+  function meetingCard() {
+    loadMeeting(false);
+    const today = U.todayStr();
+    const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}（${U.WEEKDAYS[K.calc.weekdayOf(d)]}）`;
+    const key = (c) => `${c.date} ${c.start}-${c.end}`;
+    const open = meet.list.filter((p) => !(p.applied && p.applied.ok) && p.offer.items.some((c) => c.date >= today));
+    if (!open.length) return null;
+    return open.map((p) => {
+      const items = p.offer.items;
+      const decided = p.decision && items.some((c) => key(c) === key(p.decision)) ? p.decision : null;
+      const pick = meet.picked[p.id] || (decided ? key(decided) : key(items[0]));
+      const chosen = items.find((c) => key(c) === pick) || items[0];
+      const decide = () => {
+        if (meet.busy) return;
+        if (!window.confirm(`会議を次の日時に決めます。\n\n${md(chosen.date)} ${U.formatTime(chosen.start)}〜${U.formatTime(chosen.end)}\n参加：${(chosen.names || []).join('・')}（${chosen.count}人）\n\n決めると、オーナーの画面が開いたときに、全員の社用予定「会議・ミーティング」に入ります。よろしいですか？`)) return;
+        meet.busy = true;
+        backend()
+          .saveMeetingDecision({ id: p.id, month: p.month, date: chosen.date, start: chosen.start, end: chosen.end })
+          .then(() => { view.message = { ok: true, text: `会議を ${md(chosen.date)} ${U.formatTime(chosen.start)} に決めました。` }; })
+          .catch((err) => { view.message = { ok: false, text: `決めた日を保存できませんでした（${err.message}）` }; })
+          .finally(() => { meet.busy = false; loadMeeting(true); K.app.rerender(); });
+      };
+      return el(
+        'section',
+        { class: 'card mgr-meet' },
+        el('h2', { class: 'mgr-meet__title' }, `会議の日を決めてください（${Number(p.month.slice(5))}月）`),
+        decided ? el('p', { class: 'mgr-meet__done' }, `${md(decided.date)} ${U.formatTime(decided.start)}〜${U.formatTime(decided.end)} に決めました。オーナーの画面で登録されるまで、決め直せます。`) : null,
+        el(
+          'div',
+          { class: 'mgr-meet__list', role: 'radiogroup', 'aria-label': '会議の候補' },
+          items.map((c, i) =>
+            el(
+              'label',
+              { class: `mgr-meet__opt${key(c) === key(chosen) ? ' is-on' : ''}` },
+              el('input', { type: 'radio', name: `meet-${p.id}`, checked: key(c) === key(chosen), onchange: () => { meet.picked[p.id] = key(c); K.app.rerender(); } }),
+              el('span', { class: 'mgr-meet__when' }, `${i + 1}　${md(c.date)} ${U.formatTime(c.start)}〜${U.formatTime(c.end)}`),
+              el('span', { class: `mgr-meet__n${c.all ? '' : ' is-part'}` }, `${c.count}人`)
+            )
+          )
+        ),
+        el('button', { type: 'button', class: 'btn btn--primary btn--block', disabled: meet.busy, onclick: decide }, `${md(chosen.date)} ${U.formatTime(chosen.start)} に決める`)
+      );
+    });
+  }
+
   function render(container, params) {
     if (!view || view.email !== params.email) reset(params);
     if (view.loading) {
@@ -1131,6 +1188,7 @@
     container.dataset.mgrTab = view.tab;
     const me = selfMember();
     const parts = [];
+    parts.push(...(meetingCard() || [])); // 12/13〜 決める人に選ばれたときだけ出る
     // 有給のタブ：上に「あいさつ」（担当店舗・判断待ちの件数・受付の状況）。確定シフトのタブ：勤怠の締めのお知らせ
     if (view.tab === 'paid') parts.push(attendanceNotice(), paidTop());
     if (view.tab === 'roster') parts.push(attendanceNotice());

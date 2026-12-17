@@ -229,11 +229,79 @@
             )
           ),
           el('p', { class: 'hint hint--left' }, slotMode ? '選んだ時間帯に、全員が通常勤務で、休憩・社用の予定・取り込んだ予約が入っていない日を出します（全員そろう日 → 日付順）。' : '順位：全員そろう → 前後の空きが長い（余裕がある）→ 日付が早い。シフト（通常勤務の日だけ）・休憩・社用の予定・取り込んだ予約・会議にしてよい時間帯から計算しています。'),
-          el('div', { class: 'meet-actions' }, el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => { K.storage.markMeetingRun(view.month); K.app.toast('調べ直しました。'); K.app.rerender(); } }, '再調査'), el('button', { type: 'button', class: 'btn btn--primary', disabled: !view.picked, onclick: confirm }, view.picked ? `${md(view.picked.date)} ${U.formatTime(view.picked.start)}で確定する` : '候補を選んでください'))
+          el('div', { class: 'meet-actions' }, el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => { K.storage.markMeetingRun(view.month); K.app.toast('調べ直しました。'); K.app.rerender(); } }, '再調査'), el('button', { type: 'button', class: 'btn btn--primary', disabled: !view.picked, onclick: confirm }, view.picked ? `${md(view.picked.date)} ${U.formatTime(view.picked.start)}で確定する` : '候補を選んでください')),
+          // 12/13〜 代表（決める人）に送る：出ている候補をそのまま送る。代表が幹部の画面で決める
+          plan.deciderEmail ? el('div', { class: 'meet-actions' }, el('button', { type: 'button', class: 'btn btn--primary meet-send', onclick: () => sendOffer(plan, list) }, `この候補（${Math.min(list.length, 10)}件）を代表に送る`)) : null
         );
       }
     }
     return el('section', { class: 'card meet-card' }, el('h2', { class: 'card__title' }, '③ 会議の候補'), modes, slotBox, body);
+  }
+
+  // 12/13〜 代表（決める人）に送る
+  function deciderName(email) {
+    const m = (K.storage.getManagers ? K.storage.getManagers() : []).find((x) => x.email === email);
+    return m ? m.name || m.email : email;
+  }
+  function sendOffer(plan, list) {
+    const items = list.map((c) => ({ ...c, staffIds: c.all ? plan.staffIds : plan.staffIds.filter((id) => !(c.missing || []).includes(id)) }));
+    const name = deciderName(plan.deciderEmail);
+    if (!window.confirm(`次の候補${Math.min(items.length, 10)}件を、代表（${name}さん）に送ります。\n代表が幹部の画面で日を決めると、この画面を開いたときに全員の社用予定に登録されます。\n\nよろしいですか？`)) return;
+    let saved;
+    try {
+      saved = K.storage.sendMeetingOffer(view.month, items, who());
+    } catch (err) {
+      K.app.toast(err.message);
+      return;
+    }
+    // 代表にお知らせ（共有モードのとき。届かなくても、候補は送ってある）
+    if (K.notify && K.notify.make && K.storage.isCloud()) {
+      const first = saved.offer.items[0];
+      K.notify.send([
+        K.notify.make(K.notify.noticeId('meet', `${saved.id}|${saved.offer.sentAt}`, plan.deciderEmail), {
+          to: plan.deciderEmail,
+          storeId: '',
+          kind: 'announcement',
+          title: `会議の候補が届きました（${Number(view.month.slice(5))}月）`,
+          body: `${saved.offer.items.length}件の候補から、会議の日を決めてください（幹部の画面のいちばん上）。いちばんの候補：${md(first.date)} ${U.formatTime(first.start)}〜${U.formatTime(first.end)}`,
+        }),
+      ]);
+    }
+    K.app.toast(`代表（${name}さん）に候補を送りました。`);
+    K.app.rerender();
+  }
+  function deciderCard(plan) {
+    const managers = K.storage.getManagers ? K.storage.getManagers() : [];
+    const sel = el(
+      'select',
+      { id: 'meet-decider', class: 'field__input', onchange: () => { try { K.storage.setMeetingDecider(view.month, sel.value); K.app.toast(sel.value ? `決める人を${deciderName(sel.value)}さんにしました。` : '決める人を外しました。'); } catch (err) { K.app.toast(err.message); } K.app.rerender(); } },
+      el('option', { value: '' }, '選んでください（管理者が確定する）'),
+      managers.map((m) => el('option', { value: m.email, selected: plan.deciderEmail === m.email }, m.name || m.email))
+    );
+    const offer = plan.offer;
+    const decision = K.storage.getMeetingDecision(view.month);
+    const applied = plan.applied;
+    const names = (ids) => ids.map((id) => (K.storage.getStaffMember(id) || { name: '?' }).name).join('・');
+    let status = null;
+    if (applied && applied.ok) status = el('p', { class: 'meet-status is-ok' }, `代表が ${md(applied.date)} ${U.formatTime(applied.start)}〜${U.formatTime(applied.end)} に決めました → ${applied.added}人の社用予定に登録済み${applied.skipped ? `（${applied.skipped}人はもう入っていた）` : ''}`);
+    else if (applied && !applied.ok)
+      status = el(
+        'div',
+        { class: 'meet-status-box' },
+        el('p', { class: 'form-error' }, `代表が ${md(applied.date)} ${U.formatTime(applied.start)}〜${U.formatTime(applied.end)} に決めましたが、登録できませんでした：${applied.error}`),
+        el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => { const r = K.storage.retryMeetingDecision(view.month); K.app.toast(r && r.ok ? '登録しました。' : `登録できませんでした：${r ? r.error : ''}`); K.app.rerender(); } }, 'もう一度登録する')
+      );
+    else if (decision && offer) status = el('p', { class: 'meet-status' }, `代表が ${md(decision.date)} ${U.formatTime(decision.start)} に決めました（登録しています）`);
+    else if (offer) status = el('p', { class: 'meet-status is-wait' }, `代表の返事待ち（${fmtAt(offer.sentAt)} に送った・${offer.items.length}件）`);
+    return el(
+      'section',
+      { class: 'card meet-card' },
+      el('h2', { class: 'card__title' }, '決める人（代表）'),
+      el('p', { class: 'hint hint--left' }, '選んだ幹部の画面のいちばん上に、送った候補が出ます。代表が日を決めると、この画面を開いたときに全員の社用予定に登録されます。選ばないときは、③で管理者が確定します。'),
+      managers.length ? sel : el('p', { class: 'meet-empty' }, '幹部が登録されていません（設定 › スタッフ で幹部を登録できます）。'),
+      status,
+      offer ? el('details', { class: 'meet-offer' }, el('summary', null, '送った候補を見る'), el('ul', { class: 'meet-history' }, offer.items.map((c) => el('li', null, `${md(c.date)} ${U.formatTime(c.start)}〜${U.formatTime(c.end)}　${c.count}人（${names(c.staffIds)}）`)))) : null
+    );
   }
 
   function historyCard(plan) {
@@ -254,7 +322,7 @@
     const plan = K.storage.getMeetingPlan(view.month);
     container.append(el('p', { class: 'hint hint--left' }, '幹部などが全員そろう会議の日時を探します。確定すると、全員のシフトに社用予定「会議・ミーティング」が入ります（その時間は予約可能な人数に数えません）。'), settingsCard(plan));
     if (!plan) return;
-    container.append(importCard(plan), candidateCard(plan), historyCard(plan));
+    container.append(importCard(plan), candidateCard(plan), deciderCard(plan), historyCard(plan));
   }
 
   K.settingsViews = K.settingsViews || {};

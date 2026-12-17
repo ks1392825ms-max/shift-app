@@ -36,7 +36,8 @@
     'staffingRules', 'dayOverrides', 'holidays', 'requests', 'staffAccounts', 'publications', 'managers',
     'bookingChecks', // 11/20〜 予約サイトへの入力のチェック（管理者だけ）
     'bookingPatterns', // 12/1〜 v63 予約サイトの勤務パターン（名前・短縮名・時間。転記アシスタントで、時間が同じものを出す。管理者だけ）
-    'meetingPlans', // 12/12〜 AI会議日程調整（月ごと：対象の人・会議時間・取り込んだ予約のふさがっている時間・確定の履歴。管理者だけ）
+    'meetingPlans', // 12/12〜 AI会議日程調整（月ごと：対象の人・会議時間・取り込んだ予約のふさがっている時間・確定の履歴。管理者と、決める人に選ばれた幹部が読む）
+    'meetingDecisions', // 12/13〜 代表（決める人に選ばれた幹部）が決めた会議の日（id は meetingPlans と同じ）。書くのは代表、管理者の画面が社用予定に登録する
   ];
   // 職種（St／As のどちらで数えるかは U.POSITION_ROLE）と雇用形態
   const POSITIONS = ['stylist', 'junior_stylist', 'junior_assistant', 'assistant'];
@@ -1292,6 +1293,65 @@
     putMeetingPlan(month, { history });
     return { added, skipped };
   }
+  // ---- 12/13〜 代表（決める人）に候補を送る・代表が決めた日を、管理者の画面で社用予定に登録する ----
+  const MAX_OFFER = 10;
+  const offerKey = (c) => `${c.date} ${c.start}-${c.end}`;
+  function setMeetingDecider(month, email) {
+    const e = String(email || '').trim().toLowerCase();
+    if (e && !active(data.managers).some((m) => m.id === e)) throw new Error('決める人は、幹部から選んでください。');
+    return putMeetingPlan(month, { deciderEmail: e });
+  }
+  // 候補（[{ date, start, end, count, all, missing, staffIds }]）を代表に送る。前に送った分と入れ替え。決めた日の登録の記録は消す
+  function sendMeetingOffer(month, items, who) {
+    const plan = getMeetingPlan(month);
+    if (!plan || !plan.deciderEmail) throw new Error('先に「決める人（代表）」を選んでください。');
+    const list = (items || []).slice(0, MAX_OFFER).map((c) => {
+      const staffIds = (c.staffIds || []).filter(isActiveStaffId);
+      return { date: c.date, start: c.start, end: c.end, count: staffIds.length, all: Boolean(c.all), staffIds, names: staffIds.map((id) => (data.staff.find((m) => m.id === id) || {}).name || '') };
+    }).filter((c) => U.isValidDate(c.date) && c.date.slice(0, 7) === month && U.isValidTime(c.start) && U.isValidTime(c.end) && c.start < c.end && c.staffIds.length);
+    if (!list.length) throw new Error('送る候補がありません。');
+    return putMeetingPlan(month, { offer: { sentAt: U.nowIso(), sentBy: String(who || ''), items: list }, offerKeys: list.map(offerKey), applied: null });
+  }
+  function getMeetingDecision(month) {
+    const r = active(data.meetingDecisions).find((x) => x.id === meetingId(month));
+    return r ? copy(r) : null;
+  }
+  // 管理者の画面：代表が決めた日のうち、まだ登録していないもの（送った候補の中にあるものだけ）
+  function pendingMeetingDecisions() {
+    const out = [];
+    for (const d of active(data.meetingDecisions)) {
+      const plan = active(data.meetingPlans).find((p) => p.id === d.id);
+      if (!plan || !plan.offer) continue;
+      const item = plan.offer.items.find((c) => offerKey(c) === offerKey(d));
+      if (!item) continue;
+      const a = plan.applied;
+      if (a && offerKey(a) === offerKey(d) && (a.ok || a.decisionAt === d.updatedAt)) continue; // 登録済み・同じ決定で前に失敗したもの
+      out.push({ month: plan.month, decision: copy(d), item: copy(item) });
+    }
+    return out;
+  }
+  // 代表が決めた日を、対象の人の社用予定に登録する（失敗しても記録して、同じ決定ではもう試さない）
+  function applyMeetingDecision(month) {
+    const p = pendingMeetingDecisions().find((x) => x.month === month);
+    if (!p) return null;
+    const { decision: d, item } = p;
+    const base = { date: d.date, start: d.start, end: d.end, at: U.nowIso(), decisionAt: d.updatedAt, by: d.by };
+    try {
+      const r = confirmMeeting(month, { date: d.date, start: d.start, end: d.end, staffIds: item.staffIds }, `代表 ${d.by}`);
+      putMeetingPlan(month, { applied: { ...base, ok: true, added: r.added.length, skipped: r.skipped.length, error: '' } });
+      return { ok: true, ...r, decision: d, item };
+    } catch (err) {
+      putMeetingPlan(month, { applied: { ...base, ok: false, added: 0, skipped: 0, error: String(err.message || err).slice(0, 200) } });
+      return { ok: false, error: err.message, decision: d, item };
+    }
+  }
+  // 前に失敗した登録を、もう一度試す（確定を取り消したあとなど）
+  function retryMeetingDecision(month) {
+    const plan = getMeetingPlan(month);
+    if (plan && plan.applied && !plan.applied.ok) putMeetingPlan(month, { applied: null });
+    return applyMeetingDecision(month);
+  }
+
   function isActiveStaffId(id) {
     return active(data.staff).some((m) => m.id === id);
   }
@@ -2610,6 +2670,12 @@
     importMeetingBusy,
     markMeetingRun,
     confirmMeeting,
+    setMeetingDecider,
+    sendMeetingOffer,
+    getMeetingDecision,
+    pendingMeetingDecisions,
+    applyMeetingDecision,
+    retryMeetingDecision,
     BOOKING_SITES,
     getBookingChecks,
     getBookingPatterns,

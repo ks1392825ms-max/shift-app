@@ -663,6 +663,7 @@
     markGroupRead,
     hash,
     noticeId,
+    make,
     send,
     setDirectory,
     setWishStatus,

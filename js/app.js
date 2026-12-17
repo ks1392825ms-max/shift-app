@@ -486,12 +486,35 @@
           (err) => console.error(err)
         );
       }
+      applyMeetingDecisions(); // 12/13〜 開いたときにも、代表が決めた会議を登録する
       navigate('roster');
       offerQuickLock();
       return;
     }
     K.storage.receiveCloudData(cloudData);
+    applyMeetingDecisions();
     renderWhenIdle();
+  }
+
+  // 12/13〜 AI会議：代表（決める人の幹部）が決めた日を、管理者の画面で全員の社用予定に登録する（共有データが届くたび。登録は1回だけ）
+  let applyingMeeting = false;
+  function applyMeetingDecisions() {
+    if (applyingMeeting || !K.storage.pendingMeetingDecisions || !K.storage.isCloud()) return;
+    const pend = K.storage.pendingMeetingDecisions();
+    if (!pend.length) return;
+    applyingMeeting = true;
+    setTimeout(() => {
+      try {
+        for (const p of pend) {
+          const r = K.storage.applyMeetingDecision(p.month);
+          if (!r) continue;
+          const when = `${Number(r.decision.date.slice(5, 7))}/${Number(r.decision.date.slice(8, 10))} ${U.formatTime(r.decision.start)}`;
+          toast(r.ok ? `代表が会議を ${when} に決めました。${r.added.length}人の社用予定に登録しました。` : `代表が会議を ${when} に決めましたが、登録できませんでした（設定 › AI会議）：${r.error}`);
+        }
+      } finally {
+        applyingMeeting = false;
+      }
+    }, 0);
   }
 
   // 12/1〜 v62 管理者：判断待ちの申請の数を、下の「申請」のタブ（赤い数字）とホーム画面のアイコンの数字に出す

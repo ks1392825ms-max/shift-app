@@ -10345,3 +10345,23 @@ body.is-gate .bottom-nav.mgr-nav {
 .meet-ok { font-size: 12px; font-weight: 800; padding: 1px 8px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); }
 .meet-ng { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--pend-bg); color: var(--pend); }
 .meet-history { margin: 0; padding-left: 1.2em; font-size: 13px; display: grid; gap: 4px; }
+.meet-status.is-wait { color: var(--pend); font-weight: 700; }
+.meet-status-box { display: grid; gap: 6px; }
+.meet-offer summary { cursor: pointer; font-size: 13px; color: var(--text-muted); }
+
+/* ==== 幹部の画面：会議の日を決める（12/13〜 決める人だけ） ==== */
+.mgr-meet { display: grid; gap: 8px; border: 2px solid #b4236b; }
+.mgr-meet__title { margin: 0; font-size: 16px; color: #b4236b; }
+.mgr-meet__done { margin: 0; font-size: 13px; color: var(--ok); font-weight: 700; }
+.mgr-meet__list { display: grid; gap: 6px; }
+.mgr-meet__opt { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; cursor: pointer; }
+.mgr-meet__opt.is-on { border-color: #b4236b; background: color-mix(in srgb, #fde7f1 60%, var(--surface)); font-weight: 800; }
+.mgr-meet__opt input { width: 18px; height: 18px; }
+.mgr-meet__when { flex: 1; font-variant-numeric: tabular-nums; }
+.mgr-meet__n { font-size: 12px; font-weight: 800; padding: 0 8px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); }
+.mgr-meet__n.is-part { background: var(--pend-bg); color: var(--pend); }
+@media (prefers-color-scheme: dark) {
+  .mgr-meet { border-color: #f48fc0; }
+  .mgr-meet__title { color: #f48fc0; }
+  .mgr-meet__opt.is-on { border-color: #f48fc0; background: color-mix(in srgb, #3d1428 60%, var(--surface)); }
+}

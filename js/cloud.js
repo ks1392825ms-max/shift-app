@@ -744,6 +744,27 @@
     });
   }
   // 管理者だけ：メール → { role, firstAt, lastAt }（ミリ秒）
+  // ---- 12/13〜 AI会議：決める人（代表）に選ばれた幹部が、送られた候補を読み、決めた日を書く ----
+  // 読めるのは自分が決める人になっている月だけ（ルールでも同じ）。決めた日は meetingDecisions/{同じid} に書く
+  async function loadMeetingOffers() {
+    const { fsMod, db, auth } = await load();
+    const user = auth.currentUser;
+    if (!user || !user.email) return [];
+    const email = String(user.email).toLowerCase();
+    const snap = await fsMod.getDocs(fsMod.query(fsMod.collection(db, 'meetingPlans'), fsMod.where('deciderEmail', '==', email)));
+    const plans = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => !p.deleted && p.offer && Array.isArray(p.offer.items));
+    const decisions = await Promise.all(plans.map((p) => fsMod.getDoc(fsMod.doc(db, 'meetingDecisions', p.id)).then((x) => (x.exists() ? x.data() : null)).catch(() => null)));
+    return plans.map((p, i) => ({ id: p.id, month: p.month, offer: p.offer, applied: p.applied || null, decision: decisions[i] }));
+  }
+  async function saveMeetingDecision({ id, month, date, start, end }) {
+    const { fsMod, db, auth } = await load();
+    const email = String((auth.currentUser && auth.currentUser.email) || '').toLowerCase();
+    const now = new Date().toISOString();
+    const data = { id, month, date, start, end, by: email, createdAt: now, updatedAt: now, deleted: false };
+    await fsMod.setDoc(fsMod.doc(db, 'meetingDecisions', id), data);
+    return data;
+  }
+
   async function loadLoginStamps() {
     const { fsMod, db } = await load();
     const snap = await fsMod.getDocs(fsMod.collection(db, 'loginStamps'));
@@ -1185,6 +1206,8 @@
     loadPinStatus,
     stampLogin,
     loadLoginStamps,
+    loadMeetingOffers,
+    saveMeetingDecision,
     deleteAttendancePin,
     loadAttendance,
     loadAttendanceDirectory,

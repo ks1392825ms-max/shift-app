@@ -940,6 +940,31 @@ service cloud.firestore {
     }
     // そのほかのデータ（シフト・勤務パターン・必要人数・シフト確定・希望休の上限の設定など）：オーナーだけ
     // （上で個別に決めた名簿・申請・履歴は、ここでは許さない）
+    // ---- 12/13〜 AI会議：決める人（代表）に選ばれた幹部だけが、その月の候補を読み、決めた日を書ける ----
+    //   管理者は下のふつうの決まりで全部できる。決めた日は送った候補（offerKeys）の中だけ。登録が済んだあとは変えられない
+    function meetingPlanOf(id) {
+      return get(/databases/$(database)/documents/meetingPlans/$(id)).data;
+    }
+    function isMeetingDecider(plan) {
+      return isManager() && plan.get('deciderEmail', '') == myEmail() && plan.get('deleted', false) == false;
+    }
+    function meetingDecisionOk(d, id, plan) {
+      return d.keys().hasOnly(['id', 'month', 'date', 'start', 'end', 'by', 'createdAt', 'updatedAt', 'deleted'])
+        && d.keys().hasAll(['id', 'month', 'date', 'start', 'end', 'by', 'createdAt', 'updatedAt', 'deleted'])
+        && d.id == id && d.month == plan.month && d.by == myEmail() && d.deleted == false
+        && d.date is string && d.start is string && d.end is string
+        && (d.date + ' ' + d.start + '-' + d.end) in plan.get('offerKeys', [])
+        && d.createdAt is string && d.createdAt.size() <= 40 && d.updatedAt is string && d.updatedAt.size() <= 40
+        && (plan.get('applied', null) == null || plan.applied.get('ok', false) == false);
+    }
+    match /meetingPlans/{id} {
+      allow read: if isMeetingDecider(resource.data);
+    }
+    match /meetingDecisions/{id} {
+      allow read: if isMeetingDecider(meetingPlanOf(id));
+      allow create, update: if isMeetingDecider(meetingPlanOf(id)) && meetingDecisionOk(request.resource.data, id, meetingPlanOf(id));
+    }
+
     match /{collection}/{id} {
       allow read, write: if isAdmin()
         && !(collection in ['access', 'managers', 'wishRequests', 'paidRequests', 'changeRequests', 'decisionLogs', 'businessDays',
