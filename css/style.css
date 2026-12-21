@@ -9168,7 +9168,8 @@ body.is-gate .bottom-nav.mgr-nav {
 .att-set-list li.att-set-kiosk {
   flex-wrap: wrap;
 }
-.att-set-kiosk__mail {
+/* 12/21〜 アドレスは1行を全部使う（上の「li > span:first-child { flex: 1 }」に負けて、ボタンの横で1文字ずつ縦に並んでいた） */
+.att-set-list li.att-set-kiosk > .att-set-kiosk__mail {
   flex: 1 1 100%;
 }
 .att-set-kiosk__status {
