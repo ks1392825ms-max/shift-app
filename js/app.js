@@ -486,13 +486,13 @@
           (err) => console.error(err)
         );
       }
-      applyMeetingDecisions(); // 12/13〜 開いたときにも、代表が決めた会議を登録する
+      // applyMeetingDecisions(); // 12/13〜 開いたときにも、代表が決めた会議を登録する。12/21〜 AI会議を隠したので止める
       navigate('roster');
       offerQuickLock();
       return;
     }
     K.storage.receiveCloudData(cloudData);
-    applyMeetingDecisions();
+    // applyMeetingDecisions(); // 12/21〜 AI会議を隠したので止める
     renderWhenIdle();
   }
 

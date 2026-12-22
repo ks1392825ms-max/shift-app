@@ -1188,7 +1188,7 @@
     container.dataset.mgrTab = view.tab;
     const me = selfMember();
     const parts = [];
-    parts.push(...(meetingCard() || [])); // 12/13〜 決める人に選ばれたときだけ出る
+    // parts.push(...(meetingCard() || [])); // 12/13〜 決める人に選ばれたときだけ出る。12/21〜 AI会議を隠したので出さない（読み取りもしない）
     // 有給のタブ：上に「あいさつ」（担当店舗・判断待ちの件数・受付の状況）。確定シフトのタブ：勤怠の締めのお知らせ
     if (view.tab === 'paid') parts.push(attendanceNotice(), paidTop());
     if (view.tab === 'roster') parts.push(attendanceNotice());
