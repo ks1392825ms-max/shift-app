@@ -756,6 +756,7 @@ service cloud.firestore {
     match /publishedRosters/{id} {
       allow read: if isAdmin() || inMyStore(resource.data.storeId) || manages(resource.data.storeId) || isKioskOf(resource.data.storeId);
       allow write: if isAdmin();
+      allow read: if request.auth != null && request.auth.uid == 'D4zliGr2jWZGCXdfFdBDKDiGjzt2'; // MY CONTROL の表示専用アカウント（確定シフトの写しを読むだけ）
     }
     // ---- 勤怠（11/9〜） ----
     // 勤怠用 iPad のアカウント：本人は自分の分を読む。登録・解除は管理者（アプリ）だけ
