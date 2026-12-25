@@ -138,6 +138,8 @@
     return Math.floor((Date.parse(iso) - Date.parse(`${date}T00:00:00+09:00`)) / 60000);
   }
   const atOf = (p) => (Number.isFinite(p.atMs) ? p.atMs : Date.parse(p.at));
+  // 打刻の時刻（ISO）。ルールで確かめている atMs から作る（at だけを変えた打刻で、時刻が変わらないように）
+  const punchAt = (p) => (Number.isFinite(p.atMs) ? new Date(p.atMs).toISOString() : p.at);
 
   // 12/2〜 v65 iPad：直した時刻（punchEdits）を、打刻の形にして入れ替える（今の状態・「出勤中 9:00〜」を直した内容で出すため）
   // 直した日の打刻のうち、直したより前の分は使わない（直した内容に入っている）。直したあとの分は、そのまま続ける（dayOf と同じ考え）
@@ -184,7 +186,7 @@
       for (const p of list) {
         let day = p.date;
         if (p.type === 'in') open = p.date;
-        else if (open && open !== p.date && p.date === addDays(open, 1) && minFrom(p.at, p.date) < CARRY_MIN) day = open;
+        else if (open && open !== p.date && p.date === addDays(open, 1) && minFrom(punchAt(p), p.date) < CARRY_MIN) day = open;
         const key = `${staffId}|${day}`;
         if (!out.has(key)) out.set(key, []);
         out.get(key).push(p);
@@ -238,8 +240,8 @@
       const first = sorted.find((p) => p.type === 'in') || sorted[0];
       const base = date || (first && first.date) || '';
       const t = (p) => {
-        const m = base ? minFrom(p.at, base) : null;
-        return m != null && m >= 0 && m < 30 * 60 ? fromMin(m) : timeOf(p.at);
+        const m = base ? minFrom(punchAt(p), base) : null;
+        return m != null && m >= 0 && m < 30 * 60 ? fromMin(m) : timeOf(punchAt(p));
       };
       for (const p of sorted) {
         if (p.type === 'in' && !inT) inT = t(p);
@@ -1051,6 +1053,7 @@
     REASONS,
     RADII,
     distanceM,
+    punchAt,
     judgeGeo,
     isException,
     withChecks,

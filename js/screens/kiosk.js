@@ -181,8 +181,8 @@
   function stateText(p, state) {
     const pun = p.punches.slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
     const last = pun[pun.length - 1];
-    const t = last ? A().shortTime(A().timeOf(last.at)) : '';
-    if (state === 'in') return `出勤中 ${A().shortTime(A().timeOf((pun.find((x) => x.type === 'in') || last).at))}〜`;
+    const t = last ? A().shortTime(A().timeOf(A().punchAt(last))) : '';
+    if (state === 'in') return `出勤中 ${A().shortTime(A().timeOf(A().punchAt(pun.find((x) => x.type === 'in') || last)))}〜`;
     if (state === 'br') return `休憩中 ${t}〜`;
     if (state === 'out') return `退勤 ${t}`;
     if (p.plan && p.plan.start) return A().isLate(p.plan, state) ? `${A().shortTime(p.plan.start)} 予定・未出勤` : `${A().shortTime(p.plan.start)} から`;
@@ -290,7 +290,7 @@
       const d = A().dayOf(mine, null);
       sub = d.workMin != null ? `今日の勤務 ${A().hm(d.workMin).replace(':', '時間')}分（休憩 ${d.breakMin}分）` : '退勤しました';
     }
-    const time = A().shortTime(A().timeOf(rec.at));
+    const time = A().shortTime(A().timeOf(A().punchAt(rec)));
     const layer = el('div', { class: `kiosk-reveal ${r.cls}`, role: 'status', 'aria-live': 'assertive', style: { '--x': `${rect.left + rect.width / 2 - box.left}px`, '--y': `${rect.top + rect.height / 2 - box.top}px` } });
     layer.innerHTML =
       `<div class="kr-who"></div><i class="kr-ring"></i><i class="kr-ring kr-r2"></i>` +
@@ -435,7 +435,7 @@
       panel = [
         el('h3', null, `${s.staff.name} さん`),
         el('p', null, s.checking ? '最新の打刻を確かめています…' : `いま：${A().STATE_LABELS[state]}${s.staff.plan ? '' : '（今日は予定にありません）'}`),
-        !s.checking && last && last.source === 'phone' ? el('p', { class: 'kiosk-phone' }, `スマホで${A().TYPES[last.type]}済み（${A().timeOf(last.at)}）`) : null,
+        !s.checking && last && last.source === 'phone' ? el('p', { class: 'kiosk-phone' }, `スマホで${A().TYPES[last.type]}済み（${A().timeOf(A().punchAt(last))}）`) : null,
         s.msg ? el('p', { class: 'kiosk-err', role: 'alert' }, s.msg) : null,
         el(
           'div',

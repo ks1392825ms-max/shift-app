@@ -172,7 +172,7 @@
     try {
       const c = await A().decidePunch(p, status, { email: ctx.email, role: ctx.role === 'owner' ? 'owner' : 'manager' });
       st.data.checks = (st.data.checks || []).filter((x) => x.punchId !== c.punchId).concat([c]);
-      st.msg = { ok: true, text: `${nameIn(st, ctx, p.staffId)}さんの${A().TYPES[p.type]}（${md(p.date)} ${A().timeOf(p.at)}）を${status === 'ok' ? '認めました' : '認めませんでした（計算に入れません）'}。` };
+      st.msg = { ok: true, text: `${nameIn(st, ctx, p.staffId)}さんの${A().TYPES[p.type]}（${md(p.date)} ${A().timeOf(A().punchAt(p))}）を${status === 'ok' ? '認めました' : '認めませんでした（計算に入れません）'}。` };
     } catch (err) {
       st.msg = { ok: false, text: `保存できませんでした（${err.message}）` };
     }
@@ -196,7 +196,7 @@
           el(
             'li',
             { class: 'att-pending__item' },
-            el('div', { class: 'att-pending__head' }, el('b', null, `${nameOf(p.staffId)}・${A().TYPES[p.type]}`), el('span', null, `${md(p.date)} ${A().timeOf(p.at)}`)),
+            el('div', { class: 'att-pending__head' }, el('b', null, `${nameOf(p.staffId)}・${A().TYPES[p.type]}`), el('span', null, `${md(p.date)} ${A().timeOf(A().punchAt(p))}`)),
             el('p', { class: 'att-pending__why' }, `${A().REASONS[p.reason] || '理由なし'}${p.note ? `「${p.note}」` : ''}`, el('br'), p.geo && p.geo.dist != null ? `お店から約 ${p.geo.dist}m` : '位置の情報なし'),
             can
               ? el(
@@ -272,7 +272,7 @@
       if (Array.isArray(v) && v.length) return el('dd', { 'aria-label': v.join('、') }, v.map((t, i) => el('span', { class: 'att-t' }, i ? el('span', { class: 'att-sep' }, '／') : null, t)), v.length > 1 ? el('small', { class: 'att-tmore', 'aria-hidden': 'true' }, `+${v.length - 1}`) : null);
       if (v && !Array.isArray(v)) return el('dd', null, v);
       const p = r.pend.filter((x) => x.type === k).sort((a, b) => atMs(a) - atMs(b))[0];
-      if (p) return el('dd', { class: 'is-pend' }, el('span', { class: 'att-pendtag' }, '確認待ち'), el('small', null, T(A().timeOf(p.at))));
+      if (p) return el('dd', { class: 'is-pend' }, el('span', { class: 'att-pendtag' }, '確認待ち'), el('small', null, T(A().timeOf(A().punchAt(p)))));
       return el('dd', { class: 'is-none', 'aria-label': 'なし' }, '—');
     };
     return el(
@@ -395,7 +395,7 @@
       let acts;
       let sub = x.text;
       if (x.kind === 'pend') {
-        sub = [x.text, ...x.punches.map((p) => `${A().TYPES[p.type]} ${A().timeOf(p.at)}：${A().REASONS[p.reason] || '理由なし'}${p.note ? `「${p.note}」` : ''}${p.geo && p.geo.dist != null ? `（お店から約 ${p.geo.dist}m）` : ''}`)].join('\n');
+        sub = [x.text, ...x.punches.map((p) => `${A().TYPES[p.type]} ${A().timeOf(A().punchAt(p))}：${A().REASONS[p.reason] || '理由なし'}${p.note ? `「${p.note}」` : ''}${p.geo && p.geo.dist != null ? `（お店から約 ${p.geo.dist}m）` : ''}`)].join('\n');
         acts = can ? x.punches.map((p) => el('span', { class: 'mgr-day__acts' }, el('button', { type: 'button', class: 'btn btn--ghost btn--small', onclick: (ev) => decideUI(st, ctx, p, 'ng', ev.currentTarget) }, '認めない'), el('button', { type: 'button', class: 'btn btn--primary btn--small', onclick: (ev) => decideUI(st, ctx, p, 'ok', ev.currentTarget) }, '認める'))) : chip('pend', '確認待ち');
       } else if (x.kind === 'miss') {
         acts = can ? el('button', { type: 'button', class: 'btn btn--primary btn--small', onclick: () => startEdit(st, x.staff.id, date, 'cal') }, '直す') : chip('miss', '打刻漏れ');

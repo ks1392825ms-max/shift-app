@@ -116,7 +116,7 @@
     try {
       const user = K.app.cloudUser && K.app.cloudUser();
       const p = await A().punchPhone({ staffId: st.staffId, storeId: st.storeId, type: s.type, email: user && user.email, current: current(), geo: s.geo, reason: s.reason, note: s.note });
-      st.msg = { ok: true, text: `${A().TYPES[s.type]}しました（${A().timeOf(p.at)}）${s.geo.ok ? '' : '。管理者か幹部が確認するまで「確認待ち」です'}` };
+      st.msg = { ok: true, text: `${A().TYPES[s.type]}しました（${A().timeOf(A().punchAt(p))}）${s.geo.ok ? '' : '。管理者か幹部が確認するまで「確認待ち」です'}` };
       st.sheet = null;
     } catch (err) {
       st.msg = { ok: false, text: err.message };
@@ -200,7 +200,7 @@
         { class: 'pp-head' },
         el('h2', { class: 'card__title' }, '打刻'),
         el('span', { class: `pp-badge is-${state}` }, A().STATE_LABELS[state]),
-        last ? el('span', { class: 'pp-last' }, `${A().TYPES[last.type]} ${A().timeOf(last.at)}（${last.source === 'phone' ? 'スマホ' : 'タブレット'}）`) : null
+        last ? el('span', { class: 'pp-last' }, `${A().TYPES[last.type]} ${A().timeOf(A().punchAt(last))}（${last.source === 'phone' ? 'スマホ' : 'タブレット'}）`) : null
       ),
       plan ? el('p', { class: 'pp-plan' }, `今日の予定 ${plan}`) : null,
       st.error ? el('p', { class: 'pp-msg is-error', role: 'alert' }, st.error) : null,
