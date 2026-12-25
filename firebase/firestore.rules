@@ -293,6 +293,13 @@ service cloud.firestore {
     function pinPath(staffId) {
       return /databases/$(database)/documents/attendancePins/$(staffId);
     }
+    // ミリ秒の時刻を、アプリの入れる形（"2026-12-03T03:04:05.678Z"）に。打刻の at が atMs と同じ時刻かを確かめる
+    function isoOf(ms) {
+      let t = timestamp.value(ms);
+      let r = ms % 1000;
+      return utcDay(t) + 'T' + pad2(t.hours()) + ':' + pad2(t.minutes()) + ':' + pad2(t.seconds())
+        + '.' + (r < 100 ? '0' : '') + pad2(r) + 'Z';
+    }
     // 打刻：店舗の iPad が、その店舗のスタッフの分を、今日の日付・今の時刻で出す（番号の確かめは punchProofs と一緒に）
     function punchOk(id, d) {
       return isKiosk()
@@ -305,7 +312,7 @@ service cloud.firestore {
         && d.atMs is int
         && d.atMs > request.time.toMillis() - 300000
         && d.atMs < request.time.toMillis() + 300000
-        && d.at is string
+        && d.at == isoOf(d.atMs)
         && d.by == myEmail()
         && d.source == 'kiosk'
         && id == d.staffId + '_' + d.date + '_' + string(d.atMs)
@@ -325,6 +332,11 @@ service cloud.firestore {
         && (g.dist == null || (g.dist is int && g.dist >= 0 && g.dist <= 20000000))
         && (g.acc == null || (g.acc is int && g.acc >= 0 && g.acc <= 100000));
     }
+    // 「範囲内」の打刻は、距離が、お店に決めた範囲（storeGeo の radius）の中のときだけ
+    function geoInRange(storeId, g) {
+      let p = /databases/$(database)/documents/storeGeo/$(storeId);
+      return g.dist is int && exists(p) && g.dist <= get(p).data.radius;
+    }
     function phonePunchOk(id, d) {
       return isStaff()
         && d.keys().hasOnly(['staffId', 'storeId', 'date', 'month', 'type', 'at', 'atMs', 'by', 'source', 'geo', 'reason', 'note'])
@@ -337,12 +349,13 @@ service cloud.firestore {
         && d.atMs is int
         && d.atMs > request.time.toMillis() - 300000
         && d.atMs < request.time.toMillis() + 300000
-        && d.at is string
+        && d.at == isoOf(d.atMs)
         && d.by == myEmail()
         && d.source == 'phone'
         && id == d.staffId + '_' + d.date + '_' + string(d.atMs)
         && attendanceOpen(d.month)
         && geoOk(d.geo)
+        && (!d.geo.ok || geoInRange(d.storeId, d.geo))
         && (d.geo.ok || d.get('reason', '') in ['direct', 'home', 'nogps', 'other'])
         && (!('reason' in d) || d.reason in ['direct', 'home', 'nogps', 'other'])
         && (!('note' in d) || (d.note is string && d.note.size() <= 100));
@@ -392,7 +405,16 @@ service cloud.firestore {
         && ((isAdmin() && d.role == 'owner') || (!isAdmin() && d.role == 'manager'))
         && isNowIso(d.at)
         && staffInStore(d.staffId, d.storeId)
-        && getAfter(/databases/$(database)/documents/attendanceLogs/$(d.logId)).data.targetId == id;
+        && !exists(/databases/$(database)/documents/attendanceLogs/$(d.logId))
+        && editLogMatches(getAfter(/databases/$(database)/documents/attendanceLogs/$(d.logId)).data, id, d);
+    }
+    // 修正の記録が、同じ書き込みで新しくでき、直した内容と同じか（前の記録の使い回し・違う内容の記録を防ぐ）
+    function editLogMatches(l, id, d) {
+      return l.targetId == id
+        && l.staffId == d.staffId && l.storeId == d.storeId && l.date == d.date && l.month == d.month
+        && l.to['in'] == d['in'] && l.to.out == d.out && l.to.breaks == d.breaks
+        && l.to.get('outs', []) == d.get('outs', [])
+        && l.reason == d.reason && l.by == d.by && l.role == d.role && l.at == d.at;
     }
 
     // ---- コレクションごと ----
